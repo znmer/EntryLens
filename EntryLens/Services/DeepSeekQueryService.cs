@@ -17,8 +17,8 @@ public sealed class DeepSeekQueryService : IQueryService
     /// <summary>文本模型（缓存 key 需要区分模型，换模型后不吃旧缓存）。</summary>
     public string Model => _settings.TextModel;
 
-    /// <summary>视觉模型名。</summary>
-    public string VisionModel => _settings.VisionModel;
+    /// <summary>缓存命名空间：模型/语言/自定义提示词任一变化都要换一套缓存。</summary>
+    public string CacheNamespace => $"ds:{_settings.TextModel}:{_settings.AnswerLanguage}:{_settings.CustomPrompt}";
 
     private readonly AppSettings _settings;
 
@@ -53,7 +53,7 @@ public sealed class DeepSeekQueryService : IQueryService
         if (string.IsNullOrWhiteSpace(key))
         {
             throw new InvalidOperationException(
-                "没有可用的 API Key。请在「设置」里填写，或设置环境变量 DEEPSEEK_API_KEY。");
+                "还没有填写 API Key，无法使用 AI 查询。请到「设置」里填写。");
         }
         return key;
     }
@@ -91,7 +91,7 @@ public sealed class DeepSeekQueryService : IQueryService
             model,
             messages = new object[]
             {
-                new { role = "system", content = SystemPrompt },
+                new { role = "system", content = BuildSystemPrompt() },
                 new { role = "user", content = BuildPrompt(text) },
             },
             stream = true,
@@ -136,59 +136,6 @@ public sealed class DeepSeekQueryService : IQueryService
             if (!string.IsNullOrEmpty(delta))
                 yield return delta;
         }
-    }
-
-    /// <summary>
-    /// 让视觉模型把图片里的文字读出来（截图识别的备用通道）。
-    /// 返回纯文本；识别不到返回空串。
-    /// </summary>
-    public async Task<string> RecognizeImageTextAsync(byte[] pngBytes, CancellationToken ct = default)
-    {
-        var settings = _settings;
-        var dataUrl = "data:image/png;base64," + Convert.ToBase64String(pngBytes);
-
-        var body = new
-        {
-            model = settings.VisionModel,
-            messages = new object[]
-            {
-                new
-                {
-                    role = "user",
-                    content = new object[]
-                    {
-                        new
-                        {
-                            type = "text",
-                            text = "请把这张图片里的文字原样提取出来，保持原有换行和顺序。" +
-                                   "只输出文字本身，不要任何解释、不要 Markdown 代码块、不要加引号。" +
-                                   "如果没有任何文字，只输出：(无文字)。",
-                        },
-                        new { type = "image_url", image_url = new { url = dataUrl } },
-                    },
-                },
-            },
-            stream = false,
-            max_tokens = 1200,
-        };
-
-        Log.Information("视觉模型识别图片：模型={Model} 图片大小={KB:F1}KB",
-            settings.VisionModel, pngBytes.Length / 1024.0);
-
-        using var request = BuildRequest(settings.ApiEndpoint, RequireKey(), body);
-        using var response = await Http.SendAsync(request, ct);
-
-        var raw = await response.Content.ReadAsStringAsync(ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            Log.Error("视觉模型返回 {Status}：{Body}", (int)response.StatusCode, Truncate(raw, 500));
-            throw new HttpRequestException(DescribeFailure((int)response.StatusCode, raw));
-        }
-
-        var content = ExtractMessageContent(raw)?.Trim() ?? "";
-        Log.Information("视觉模型识别结果：{Len} 字", content.Length);
-
-        return content == "(无文字)" ? "" : content;
     }
 
     /// <summary>连通性自检：用当前配置测试。</summary>
@@ -254,7 +201,7 @@ public sealed class DeepSeekQueryService : IQueryService
     private static string DescribeFailure(int status, string body)
         => status switch
         {
-            401 => "API Key 无效或已被吊销（401）。请到「设置」里重新填写，或检查环境变量 DEEPSEEK_API_KEY。",
+            401 => "API Key 无效或已被吊销（401）。请到「设置」里重新填写。",
             403 => "当前 Key 没有访问权限（403）。",
             404 => "接口地址或模型名不存在（404）。请检查设置里的端点与模型名。",
             402 => "账户余额不足（402）。",
@@ -263,13 +210,34 @@ public sealed class DeepSeekQueryService : IQueryService
             _ => $"接口返回 {status}：{Truncate(body, 200)}",
         };
 
-    private const string SystemPrompt =
-        "你是划词查询助手。用户选中的可能是英文单词、术语、缩写、报错信息或代码片段。\n" +
-        "要求：\n" +
-        "1. 直接给出简洁解释，先一句话结论，再补充必要说明。\n" +
-        "2. 英文术语给出中文释义，专业术语给出通俗解释。\n" +
-        "3. 报错信息说明原因和常见解决办法。\n" +
-        "4. 不用寒暄，不重复原文，控制篇幅。";
+    /// <summary>
+    /// 组系统提示词：内置规则 + 用户可调的回答语言 + 自定义提示词。
+    /// 内置默认值放在这里，设置页只暴露「语言」「自定义提示词」这类用户能理解的项。
+    /// </summary>
+    private string BuildSystemPrompt()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("你是划词查询助手。用户选中的可能是英文单词、术语、缩写、报错信息或代码片段。");
+        sb.AppendLine("要求：");
+        sb.AppendLine("1. 直接给出简洁解释，先一句话结论，再补充必要说明。");
+        sb.AppendLine("2. 英文术语给出中文释义，专业术语给出通俗解释。");
+        sb.AppendLine("3. 报错信息说明原因和常见解决办法。");
+        sb.AppendLine("4. 用 Markdown 组织回答，适当使用小标题或列表，方便快速扫读。");
+        sb.AppendLine("5. 不用寒暄，不重复原文，控制篇幅。");
+        sb.AppendLine(_settings.AnswerLanguage == AnswerLanguage.English
+            ? "6. 全程用英文回答。"
+            : "6. 全程用中文回答。");
+
+        var custom = _settings.CustomPrompt?.Trim();
+        if (!string.IsNullOrEmpty(custom))
+        {
+            sb.AppendLine();
+            sb.AppendLine("用户额外要求（优先遵守）：");
+            sb.AppendLine(custom);
+        }
+
+        return sb.ToString();
+    }
 
     private static string BuildPrompt(string text)
         => $"请解释以下内容：\n\n{text}";
@@ -296,27 +264,6 @@ public sealed class DeepSeekQueryService : IQueryService
         catch (JsonException)
         {
             return null; // 非标准数据行，忽略
-        }
-    }
-
-    /// <summary>从非流式响应里取 message.content。</summary>
-    private static string? ExtractMessageContent(string raw)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(raw);
-            var choices = doc.RootElement.GetProperty("choices");
-            if (choices.GetArrayLength() == 0)
-                return null;
-
-            var message = choices[0].GetProperty("message");
-            return message.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String
-                ? c.GetString()
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
         }
     }
 

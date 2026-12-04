@@ -14,7 +14,16 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <ui:TitleBar Grid.Row="0" Title="EntryLens" ShowMaximize="False"/>
+        <!-- 左上角：软件图标 + 产品名（WPF-UI 的 TitleBar 用 Header 放左侧自定义内容） -->
+        <ui:TitleBar Grid.Row="0" ShowMaximize="False">
+            <ui:TitleBar.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image Source="Assets/app.ico" Width="16" Height="16"
+                           Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="EntryLens" FontSize="12" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ui:TitleBar.Header>
+        </ui:TitleBar>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,4,20,20">
             <StackPanel>
@@ -51,7 +60,7 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <ui:Button Grid.Column="2" Content="日志" Height="36" MinWidth="64"
                                Margin="0,0,8,0" Click="OpenLogBtn_Click"
-                               ToolTip="打开日志文件夹，截图/识别的每一步都有记录"/>
+                               ToolTip="打开日志文件夹（反馈问题时用）"/>
                     <ui:Button Grid.Column="3" Content="设置" Height="36" MinWidth="64"
                                Click="SettingsBtn_Click"/>
                 </Grid>
@@ -75,6 +84,9 @@
                             <ui:Button Content="修改" Height="30" MinWidth="64" Margin="16,0,0,0"
                                        Click="ChangeHotKeyBtn_Click"/>
                         </StackPanel>
+                        <TextBlock Text="支持 Ctrl / Alt / Shift / Win 组合键，例如 Ctrl+Alt+Q。"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 
@@ -94,29 +106,9 @@
                             <CheckBox x:Name="XButton2Check" Content="侧键（前进）"
                                       Checked="MouseButtons_Changed" Unchecked="MouseButtons_Changed"/>
                         </StackPanel>
-                        <TextBlock Text="选好文字后按鼠标键即可查询；原程序的侧键功能不受影响。建议只勾选一个键。"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-
-                <!-- 取词统计（简历量化数据来源） -->
-                <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                        CornerRadius="8" Padding="16" Margin="0,0,0,12">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,8">
-                            <TextBlock Text="取词统计" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <ui:Button Content="导出 CSV" Height="26" MinWidth="72" FontSize="12"
-                                           Margin="0,0,8,0" Click="ExportStatsBtn_Click"/>
-                                <ui:Button Content="清空" Height="26" MinWidth="56" FontSize="12"
-                                           Click="ClearStatsBtn_Click"/>
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock x:Name="StatsText" TextWrapping="Wrap" LineHeight="20"
-                                   FontSize="12"
+                        <TextBlock Text="选中文字后按鼠标键就能查询，原程序的侧键功能不受影响。建议只勾选一个键。"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="还没有记录。每次取词后这里会自动累计命中来源与延迟。"/>
+                                   FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 
@@ -128,7 +120,7 @@
                         <TextBlock Text="使用方式" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock TextWrapping="Wrap" LineHeight="22"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="1. 在任意程序选中文字 → 按快捷键或鼠标键查询&#10;2. 未选中文字时按快捷键 → 进入截图框选识别&#10;3. 结果在鼠标旁弹窗显示，按住顶部把手可拖动，点弹窗外或右上角 ✕ 关闭"/>
+                                   Text="1. 在任意程序选中文字 → 按快捷键或鼠标键查询&#10;2. 未选中文字时按快捷键 → 进入截图框选，拖拽框住要识别的文字&#10;3. 结果在鼠标旁弹窗显示，可拖动顶部、拉右下角调整大小，点弹窗外或 ✕ 关闭&#10;4. 在结果里再选中陌生词按快捷键 → 叠一层继续查，点外部逐层关闭"/>
                     </StackPanel>
                 </Border>
 

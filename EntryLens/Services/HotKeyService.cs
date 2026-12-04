@@ -48,6 +48,8 @@ public sealed class HotKeyService : IDisposable
         {
             HotkeyManager.Current.AddOrReplace(SlotName, gesture, OnHotkey);
             _registered = true;
+            Serilog.Log.Information("全局热键注册成功：{Gesture}（mods={Mods}, vk=0x{Vk:X2}）",
+                Describe(gesture), modifiers, vk);
             return true;
         }
         catch (HotkeyAlreadyRegisteredException)

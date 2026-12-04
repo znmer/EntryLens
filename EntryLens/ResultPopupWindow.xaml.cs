@@ -75,8 +75,8 @@ public partial class ResultPopupWindow : Window
         // 单独改 Viewer.FontSize 无效、直接改 Document.FontSize 又会让标题失去层级，
         // 所以用 FlowDocumentScrollViewer 自带的 Zoom 整体缩放。
         // 注意 Zoom 的单位是百分比（100 = 原大小，MinZoom/MaxZoom 默认 80~200），
-        // 传 1.35 会被夹到 80（反而变小）——这里用 135 = 放大 35%，正文≈16。
-        AnswerViewer.Zoom = 135;
+        // 传 1.35 会被夹到 80（反而变小）——这里读用户设置（默认 135 = 放大 35%，正文≈16）。
+        AnswerViewer.Zoom = Math.Clamp(_settings.PopupZoom, 80, 200);
 
         // 记住上次的窗口大小（用户拖过右下角把手）
         Width = Math.Clamp(_settings.PopupWidth, MinWidth, 900);

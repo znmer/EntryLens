@@ -32,6 +32,18 @@ public partial class ScreenCaptureWindow : Window
     private bool _dragging;
     private bool _completed;
 
+    /// <summary>虚拟屏幕的物理像素原点与 DPI 缩放（提示条定位要用）。</summary>
+    private double _virtualPhysX;
+    private double _virtualPhysY;
+    private double _dpiScale = 1.0;
+
+    /// <summary>提示条当前所在的显示器（多屏时跟随光标切换）。</summary>
+    private System.Windows.Forms.Screen? _hintScreen;
+
+    /// <summary>顶部提示条的两段文案：待框选 / 框选中。</summary>
+    private const string HintIdleSub = "松开鼠标识别 · 右键 / Esc 取消";
+    private const string HintDraggingSub = "松开鼠标即开始识别 · 右键 / Esc 取消";
+
     /// <summary>
     /// 窗口显示时刻。用于吞掉「窗口刚弹出时系统补发的残留鼠标按下」——
     /// 否则会出现"一按快捷键就自己开始框选、随即框选过小结束"的现象。
@@ -65,8 +77,13 @@ public partial class ScreenCaptureWindow : Window
         Focus();
         Keyboard.Focus(this);
 
-        Log.Information("截图框选窗口已显示：目标 {W}x{H} @ ({L},{T})",
-            Width, Height, Left, Top);
+        // 全透明遮罩下没有其它视觉元素，必须靠这条提示告诉用户「已进入截图识别」。
+        // 先测量再定位，避免提示条被夹到窗口左上角。
+        HintBar.Visibility = Visibility.Visible;
+        PositionHintBar();
+
+        Log.Information("截图框选窗口已显示：目标 {W}x{H} @ ({L},{T})，光标所在屏={Screen}",
+            Width, Height, Left, Top, _hintScreen?.DeviceName ?? "未知");
     }
 
     /// <summary>
@@ -96,6 +113,10 @@ public partial class ScreenCaptureWindow : Window
             Width = w / scale;
             Height = h / scale;
 
+            _virtualPhysX = x;
+            _virtualPhysY = y;
+            _dpiScale = scale;
+
             Log.Debug("虚拟屏幕：物理 {X},{Y} {W}x{H}；DPI 缩放 {Scale}；DIP 窗口 {L},{T} {WW}x{HH}",
                 x, y, w, h, scale, Left, Top, Width, Height);
         }
@@ -107,6 +128,54 @@ public partial class ScreenCaptureWindow : Window
             Top = SystemParameters.VirtualScreenTop;
             Width = SystemParameters.VirtualScreenWidth;
             Height = SystemParameters.VirtualScreenHeight;
+        }
+    }
+
+    /// <summary>
+    /// 把顶部提示条居中放在「光标所在显示器」的顶部（多屏时不会跑到另一块屏）。
+    /// 窗口铺满整个虚拟屏幕，所以显示器物理坐标要先减去虚拟屏幕原点、再除以 DPI 换成 DIP。
+    /// </summary>
+    private void PositionHintBar(System.Windows.Forms.Screen? screen = null)
+    {
+        try
+        {
+            screen ??= System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
+            _hintScreen = screen;
+
+            HintBar.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = HintBar.DesiredSize;
+            var wa = screen.WorkingArea;
+
+            var left = (wa.Left - _virtualPhysX) / _dpiScale
+                       + (wa.Width / _dpiScale - size.Width) / 2;
+            var top = (wa.Top - _virtualPhysY) / _dpiScale + 20;
+
+            left = Math.Clamp(left, 8, Math.Max(8, ActualWidth - size.Width - 8));
+            top = Math.Clamp(top, 8, Math.Max(8, ActualHeight - size.Height - 8));
+
+            HintBar.Margin = new Thickness(left, top, 0, 0);
+
+            Log.Debug("截图提示条定位：屏幕={Screen} 工作区=({L},{T})-({R},{B}) → ({Left:F0},{Top:F0})",
+                screen.DeviceName, wa.Left, wa.Top, wa.Right, wa.Bottom, left, top);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "截图提示条定位失败（保持默认位置）");
+        }
+    }
+
+    /// <summary>鼠标在另一块显示器上移动时，把提示条搬过去。</summary>
+    private void TrackScreenUnderCursor()
+    {
+        try
+        {
+            var screen = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
+            if (_hintScreen is null || !string.Equals(screen.DeviceName, _hintScreen.DeviceName))
+                PositionHintBar(screen);
+        }
+        catch
+        {
+            // 定位失败不影响框选
         }
     }
 
@@ -125,6 +194,7 @@ public partial class ScreenCaptureWindow : Window
         Canvas.CaptureMouse();
         SelectionRect.Visibility = Visibility.Visible;
         SizeHint.Visibility = Visibility.Visible;
+        HintSubText.Text = HintDraggingSub;
         UpdateRect(_start, _start);
 
         Log.Debug("开始框选，起点 DIP ({X:F0},{Y:F0})", _start.X, _start.Y);
@@ -132,6 +202,9 @@ public partial class ScreenCaptureWindow : Window
 
     private void Canvas_MouseMove(object sender, MouseEventArgs e)
     {
+        // 没在拖拽时也跟踪显示器，方便用户把光标移到副屏再开始框选
+        TrackScreenUnderCursor();
+
         if (!_dragging)
             return;
 
@@ -155,6 +228,7 @@ public partial class ScreenCaptureWindow : Window
             Log.Debug("框选过小被忽略：{W:F0}x{H:F0}", rect.Width, rect.Height);
             SelectionRect.Visibility = Visibility.Collapsed;
             SizeHint.Visibility = Visibility.Collapsed;
+            HintSubText.Text = HintIdleSub;
             return;
         }
 

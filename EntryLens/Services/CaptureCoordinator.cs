@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Serilog;
 using EntryLens.Helpers;
+using EntryLens.Services.Ocr;
 
 namespace EntryLens.Services;
 
@@ -98,7 +99,7 @@ public sealed class CaptureCoordinator
                 captureMs = 0;
                 Log.Information("从结果弹窗选区取词：{Len} 字 预览={Preview}",
                     text.Length, Preview(text));
-                SetStatus($"从弹窗选区取词：{text.Length} 字");
+                SetStatus("已取到弹窗里选中的内容");
             }
             else
             {
@@ -133,11 +134,11 @@ public sealed class CaptureCoordinator
 
                         SetStatus($"截图识别失败：{DescribeFailure(ocr.Reason)}");
 
-                        // Detail 里通常是具体原因（例如「微信 OCR：不可用（缺少 xxx）」），
-                        // 拼在通用提示后面，用户不用翻日志就知道该修什么。
+                        // Detail 里是引擎给的具体原因（例如「微信 OCR 组件缺失」），
+                        // 用括号附在用户提示后面，方便用户判断是重下安装包还是换引擎。
                         var notice = string.IsNullOrWhiteSpace(ocr.Detail)
                             ? ocr.Hint
-                            : $"{ocr.Hint}\n\n具体原因：{ocr.Detail}";
+                            : $"{ocr.Hint}\n\n（{ocr.Detail}）";
 
                         ShowNoticePopup("截图文字识别 · 失败", notice);
 
@@ -154,12 +155,12 @@ public sealed class CaptureCoordinator
 
                     if (ocr.LowQuality)
                     {
-                        SetStatus($"截图识别完成，但质量可能不佳（{text.Length} 字）");
+                        SetStatus("识别结果可能不太准，正在查询…");
                         Log.Warning("截图识别质量偏低，仍继续查询");
                     }
                     else
                     {
-                        SetStatus($"截图识别成功：{text.Length} 字");
+                        SetStatus("识别完成，正在查询…");
                     }
 
                     Log.Information("截图识别成功：{Len} 字 低质量={Low}", text.Length, ocr.LowQuality);
@@ -253,7 +254,7 @@ public sealed class CaptureCoordinator
             if (firstTokenMs is null)
             {
                 firstTokenMs = sw.ElapsedMilliseconds;
-                SetStatus($"首字延迟 {firstTokenMs}ms");
+                SetStatus("正在生成回答…");
                 Log.Information("首字延迟 {Ms}ms", firstTokenMs);
             }
             popup.AppendAnswer(chunk);
@@ -263,7 +264,7 @@ public sealed class CaptureCoordinator
             popup.FinishAnswer();
 
         sw.Stop();
-        SetStatus($"完成（总 {sw.ElapsedMilliseconds}ms，首字 {firstTokenMs ?? 0}ms）");
+        SetStatus("回答完成");
         Log.Information("查询完成：总 {Total}ms 首字 {First}ms",
             sw.ElapsedMilliseconds, firstTokenMs ?? 0);
 
