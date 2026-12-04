@@ -1,0 +1,36 @@
+<Window x:Class="EntryLens.ScreenCaptureWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ScreenCapture"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Topmost="True" AllowsTransparency="True" Background="#01000000"
+        Cursor="Cross" Focusable="True" WindowStartupLocation="Manual"
+        SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <Grid x:Name="Root">
+        <!-- 不画任何遮罩：视觉上全透明，只保留系统十字光标（Cursor="Cross"）。
+             注意背景必须是 #01000000（alpha=1）而不是 Transparent（alpha=0）：
+             AllowsTransparency 的分层窗口按像素 alpha 做命中测试，alpha=0 会整窗
+             鼠标穿透（光标不变化、点了没反应），alpha=1 肉眼不可见但能正常命中。
+             框选过程中才显示选区边框 + 尺寸提示。 -->
+
+        <!-- 选区画布（Background=Transparent 保证全透明窗口仍能接收鼠标） -->
+        <Canvas x:Name="Canvas" Background="Transparent"
+                MouseLeftButtonDown="Canvas_MouseLeftButtonDown"
+                MouseMove="Canvas_MouseMove"
+                MouseLeftButtonUp="Canvas_MouseLeftButtonUp"
+                MouseRightButtonDown="Canvas_MouseRightButtonDown">
+            <Rectangle x:Name="SelectionRect" Stroke="#FF3B82F6" StrokeThickness="1.5"
+                       Fill="#263B82F6" Visibility="Collapsed"
+                       SnapsToDevicePixels="True"/>
+
+            <!-- 选区尺寸提示（跟随选区右下角；必须放在 Canvas 里，
+                 放到外层 Grid 里 Canvas.SetLeft 不生效，会永远停在左上角） -->
+            <Border x:Name="SizeHint" Visibility="Collapsed"
+                    Background="#E6000000" CornerRadius="4" Padding="8,3"
+                    IsHitTestVisible="False">
+                <TextBlock x:Name="SizeHintText" Foreground="White" FontSize="12"/>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>
+

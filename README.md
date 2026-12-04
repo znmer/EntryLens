@@ -12,8 +12,9 @@
 - **Markdown 渲染**：标题/列表/表格/代码块/引用（MdXaml + FlowDocument）
 - **5 种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX）/ 系统 OCR / 视觉模型 / 本地优先+视觉兜底
 - **流式输出**：先回显原文，再逐字追加答案；本地词典 → LRU 缓存 → 大模型三级查询链
-- **托盘常驻**：全局热键 + 鼠标中键/侧键触发，开机自启
-- **可诊断**：Serilog 日志、`--selftest`（截图+OCR 自检）、`--uitest`（UI 渲染/定位/复制自检）、取词统计 CSV 导出
+- **托盘常驻**：全局热键 + 鼠标中键/侧键触发，开机自启；**单实例**（重复启动唤醒已有窗口）
+- **首次运行引导**：没 Key / OCR 引擎不可用时主窗口顶部横幅提示
+- **可诊断**：Serilog 日志、`--selftest`（截图+OCR 自检）、`--uitest`（UI 渲染/定位/复制/诊断导出自检）、取词统计 CSV 导出、**一键导出诊断 zip**（脱敏配置）
 
 ## 截图
 
@@ -44,30 +45,34 @@
 $env:DOTNET_ROOT='D:\DevEnv\03_Tools\dotnet-sdk\dotnet-8.0.413'
 $env:PATH="$env:DOTNET_ROOT;$env:PATH"
 
-dotnet build TermQueryTool
-dotnet publish TermQueryTool -c Release -r win-x64 --self-contained true `
+dotnet build EntryLens
+dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -o publish
 ```
 
 > `libs/WeChatOcr.dll` 是微信 OCR 的托管壳（来自 STranslate 插件，仅学习用途），仓库保留以便编译；
-> `TermQueryTool/models/zh/` 是 RapidOCR 中文识别模型（PaddleOCR，Apache-2.0）。
+> `EntryLens/models/zh/` 是 RapidOCR 中文识别模型（PaddleOCR，Apache-2.0）。
 > `assets/wco_data/` 与 `libs/WeChatOcr.dll` 若用于公开发布需自行评估授权。
 
 ## 目录结构
 
 ```
-TermQueryTool/          WPF 工程（net8.0-windows10.0.19041.0）
-  Assets/               应用图标（app.ico + 各尺寸 png + 原图）
-  Helpers/              UIA 取词、剪贴板、截图、剪贴板写入
-  Hooks/                鼠标钩子/触发
-  Services/             查询链、OCR 引擎、设置、日志、托盘、统计
-    Ocr/                ITextRecognizer + 微信/RapidOCR 实现
-  models/zh/            RapidOCR 中文模型（可选）
-assets/wco_data/        微信 OCR 运行时（不进仓库）
-docs/                   项目书、取词框架、上线清单、对比、预览图
-dev.bat                 build / run / publish 脚本
+EntryLens.sln          解决方案（0.9.1 起工程目录/命名空间统一为 EntryLens）
+EntryLens/             WPF 工程（net8.0-windows10.0.19041.0）
+  Assets/              应用图标（app.ico + 各尺寸 png + 原图）
+  Helpers/             UIA 取词、剪贴板、截图、剪贴板写入
+  Hooks/               鼠标钩子/触发
+  Services/            查询链、OCR 引擎、设置、日志、托盘、统计、诊断导出
+    Ocr/               ITextRecognizer + 微信/RapidOCR 实现
+  models/zh/           RapidOCR 中文模型（可选）
+assets/wco_data/       微信 OCR 运行时（不进仓库）
+docs/                  项目书、取词框架、上线清单、对比、预览图
+dev.bat                build / run / publish 脚本
 ```
+
+> 源码仓库**不提交 exe**（94MB 单文件构建产物）——发布包走 GitHub Releases 或群文件，
+> 构建产物目录 `publish/`、`dist/` 已在 `.gitignore` 中排除。
 
 ## 配置（`config.json`，exe 同目录）
 
@@ -91,7 +96,7 @@ dev.bat                 build / run / publish 脚本
 
 - 选中文本 / 截图识别出的文字会发送到配置的 OpenAI 兼容 API（默认 DeepSeek）用于查询；
 - 微信 OCR / RapidOCR / 系统 OCR 均为**本地离线**识别；
-- 不采集遥测、不上传日志；日志与配置只写本机 `%LocalAppData%\TermQueryTool`。
+- 不采集遥测、不上传日志；日志与配置只写本机 `%LocalAppData%\EntryLens`。
 
 ## 已知限制
 
@@ -113,4 +118,6 @@ dev.bat                 build / run / publish 脚本
 ## Author
 
 ZNmer（[github.com/znmer](https://github.com/znmer)）
+
+
 
