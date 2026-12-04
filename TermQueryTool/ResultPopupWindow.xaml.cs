@@ -1,0 +1,742 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Serilog;
+using TermQueryTool.Helpers;
+using TermQueryTool.Services;
+
+namespace TermQueryTool;
+
+/// <summary>
+/// 不抢焦点的结果弹窗：划词后鼠标旁流式显示结果。
+/// 关键点（项目书 4.4）：
+/// - WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW：不抢焦点，原程序选区不消失
+/// - SW_SHOWNOACTIVATE：显示但不激活
+/// - 鼠标旁定位 + 边缘翻转 + 多屏
+/// - 点击窗口外任意位置自动关闭（因 NOACTIVATE 不产生失活事件，用全局鼠标钩子判定）
+/// - 顶部拖动区可拖动（手动跟随光标，不依赖激活态，DPI 由 GetDpiForWindow 换算）
+/// - 右下角把手可缩放，尺寸记到 config.json
+/// </summary>
+public partial class ResultPopupWindow : Window
+{
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    // 全局鼠标钩子：点击窗口外时关闭
+    private const int WH_MOUSE_LL = 14;
+    private const uint WM_LBUTTONDOWN = 0x0201;
+
+    private delegate nint LowLevelMouseProc(int nCode, nint wParam, nint lParam);
+
+    private nint _hwnd;
+    private nint _clickHook;
+    private LowLevelMouseProc? _clickProc;
+
+    // 拖动状态
+    private bool _dragging;
+    private POINT _dragOriginCursor;
+    private double _dragOriginLeft;
+    private double _dragOriginTop;
+
+    // 编辑状态（不抢焦点窗口无法接收键盘，编辑时临时撤销 NOACTIVATE）
+    private bool _editMode;
+
+    // 回答内容：先攒原始 Markdown，再按帧率去抖渲染成 FlowDocument
+    private readonly StringBuilder _answer = new();
+    private DispatcherTimer? _renderTimer;
+    private ScrollViewer? _answerScroll;
+
+    private readonly AppSettings _settings;
+
+    /// <summary>用户在弹窗里改完识别文本后要求重查。</summary>
+    public event Action<string>? RetryRequested;
+
+    public ResultPopupWindow(AppSettings settings)
+    {
+        _settings = settings;
+
+        InitializeComponent();
+
+        // MdXaml 的 Compact 样式把正文/标题字号写死（正文12、H1 16、H2 14…），
+        // 单独改 Viewer.FontSize 无效、直接改 Document.FontSize 又会让标题失去层级，
+        // 所以用 FlowDocumentScrollViewer 自带的 Zoom 整体缩放。
+        // 注意 Zoom 的单位是百分比（100 = 原大小，MinZoom/MaxZoom 默认 80~200），
+        // 传 1.35 会被夹到 80（反而变小）——这里用 135 = 放大 35%，正文≈16。
+        AnswerViewer.Zoom = 135;
+
+        // 记住上次的窗口大小（用户拖过右下角把手）
+        Width = Math.Clamp(_settings.PopupWidth, MinWidth, 900);
+        Height = Math.Clamp(_settings.PopupHeight, MinHeight, 800);
+
+        SourceInitialized += (_, _) =>
+        {
+            _hwnd = new WindowInteropHelper(this).Handle;
+            // 追加 NOACTIVATE + TOOLWINDOW 扩展样式（不抢焦点、不出现在 Alt+Tab）
+            var style = GetWindowLong(_hwnd, GWL_EXSTYLE);
+            SetWindowLong(_hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+        };
+    }
+
+    #region 显示 / 定位
+
+    /// <summary>
+    /// 显示弹窗并定位到鼠标附近（边缘自动翻转，兼容多屏）。
+    /// </summary>
+    public void ShowAtCursor()
+    {
+        GetCursorPos(out var cursor);
+        ShowAt(cursor.X, cursor.Y);
+    }
+
+    /// <summary>
+    /// 在指定的屏幕物理坐标（锚点）展开。锚点通常是"用户按快捷键/开始框选时"的鼠标位置，
+    /// 而不是 OCR 结束后的实时位置——否则识别那几百毫秒里鼠标一动，弹窗就跑偏了。
+    /// </summary>
+    public void ShowAt(int anchorX, int anchorY)
+    {
+        if (_editMode)
+            ExitEditMode();
+
+        // 锚点所在屏幕的工作区 + DPI
+        var (workLeft, workTop, workRight, workBottom, scale, source) =
+            GetWorkAreaAndScale(anchorX, anchorY);
+
+        // 四象限朝屏幕中心展开：左上→右下、右上→左下、左下→右上、右下→左上；
+        // 最后夹进工作区，保证顶栏按钮和最后一行文字都在屏内。
+        var (leftDip, topDip) = ComputePlacement(
+            anchorX, anchorY,
+            workLeft, workTop, workRight, workBottom,
+            scale, Width, Height);
+
+        Left = leftDip;
+        Top = topDip;
+
+        Log.Information(
+            "弹窗定位：锚点=({X},{Y}) DPI={Scale:F2} 工作区=({WL},{WT})-({WR},{WB})[{Src}] → ({L:F0},{T:F0}) {W:F0}x{H:F0}",
+            anchorX, anchorY, scale,
+            workLeft, workTop, workRight, workBottom, source,
+            Left, Top, Width, Height);
+
+        Show();
+        ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
+
+        InstallClickAwayHook();
+    }
+
+    /// <summary>
+    /// 取指定屏幕点的「工作区（物理像素）」与 DPI 缩放。
+    ///
+    /// 坑：调用 GetMonitorInfo 前必须填 <c>MONITORINFO.cbSize</c>，否则它会失败并留下全 0 结构体，
+    /// 于是"工作区"变成 (0,0,0,0)、弹窗被夹到屏幕左上角（这就是"不管在哪都出现在左上角"的原因）。
+    /// 失败时退回 WinForms 的 Screen.WorkingArea。
+    /// </summary>
+    internal static (int Left, int Top, int Right, int Bottom, double Scale, string Source)
+        GetWorkAreaAndScale(int x, int y)
+    {
+        var monitor = MonitorFromPoint(
+            new POINT { X = x, Y = y }, MONITOR_DEFAULTTONEAREST);
+
+        if (monitor != nint.Zero)
+        {
+            var info = new MONITORINFO
+            {
+                cbSize = (uint)Marshal.SizeOf<MONITORINFO>(),
+            };
+
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out var dpiX, out _);
+                var scale = dpiX == 0 ? 1.0 : dpiX / 96.0;
+                return (info.rcWork.left, info.rcWork.top,
+                        info.rcWork.right, info.rcWork.bottom,
+                        scale, "GetMonitorInfo");
+            }
+        }
+
+        // 兜底：WinForms 的屏幕工作区（物理像素）
+        var work = System.Windows.Forms.Screen
+            .FromPoint(new System.Drawing.Point(x, y))
+            .WorkingArea;
+
+        return (work.Left, work.Top, work.Right, work.Bottom, 1.0, "WinForms");
+    }
+
+    /// <summary>
+    /// 计算弹窗位置（DIP）：朝屏幕中心方向展开，并夹进工作区。
+    /// 独立成纯函数便于 --uitest 直接验证四个边缘场景，不用真的移动鼠标。
+    /// </summary>
+    internal static (double LeftDip, double TopDip) ComputePlacement(
+        int cursorX, int cursorY,
+        int workLeft, int workTop, int workRight, int workBottom,
+        double scale, double widthDip, double heightDip)
+    {
+        var w = widthDip * scale;
+        var h = heightDip * scale;
+        var gap = 18 * scale;   // 光标与窗口之间留一点距离
+
+        var centerX = (workLeft + workRight) / 2.0;
+        var centerY = (workTop + workBottom) / 2.0;
+
+        var left = cursorX < centerX ? cursorX + gap : cursorX - w - gap;
+        var top = cursorY < centerY ? cursorY + gap : cursorY - h - gap;
+
+        left = ClampToRange(left, workLeft, workRight - w);
+        top = ClampToRange(top, workTop, workBottom - h);
+
+        return (left / scale, top / scale);
+    }
+
+    private static double ClampToRange(double value, double min, double max)
+    {
+        // 窗口比工作区还大时贴左上角（max < min，Math.Clamp 会抛异常）
+        if (max < min)
+            return min;
+
+        return Math.Min(Math.Max(value, min), max);
+    }
+
+    /// <summary>
+    /// 点击弹窗矩形外任意位置时自动关闭。
+    /// </summary>
+    private void InstallClickAwayHook()
+    {
+        if (_clickHook != 0)
+            return;
+
+        _clickProc = ClickHookProc;
+        _clickHook = SetWindowsHookEx(WH_MOUSE_LL, _clickProc, GetModuleHandle(null), 0);
+    }
+
+    private void UninstallClickAwayHook()
+    {
+        if (_clickHook != 0)
+        {
+            UnhookWindowsHookEx(_clickHook);
+            _clickHook = 0;
+        }
+        _clickProc = null;
+    }
+
+    private nint ClickHookProc(int nCode, nint wParam, nint lParam)
+    {
+        if (nCode >= 0 && (uint)wParam == WM_LBUTTONDOWN)
+        {
+            var data = Marshal.PtrToStructure<POINT2>(lParam);
+            // 弹窗矩形（物理像素）
+            GetWindowRect(_hwnd, out var rect);
+            var inside = data.X >= rect.left && data.X <= rect.right
+                         && data.Y >= rect.top && data.Y <= rect.bottom;
+
+            if (!inside)
+            {
+                // 在 UI 线程隐藏，避免跨线程操作窗口
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    UninstallClickAwayHook();
+                    Hide();
+                }));
+            }
+        }
+        return CallNextHookEx(0, nCode, wParam, lParam);
+    }
+
+    #endregion
+
+    #region 拖动 / 缩放
+
+    private void DragBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left)
+            return;
+
+        GetCursorPos(out _dragOriginCursor);
+        _dragOriginLeft = Left;
+        _dragOriginTop = Top;
+        _dragging = true;
+        DragBar.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void DragBar_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragging || !GetCursorPos(out var p))
+            return;
+
+        // 物理像素差值 ÷ 当前窗口 DPI 缩放 = DIP 位移
+        var scale = CurrentScale();
+        Left = _dragOriginLeft + (p.X - _dragOriginCursor.X) / scale;
+        Top = _dragOriginTop + (p.Y - _dragOriginCursor.Y) / scale;
+    }
+
+    private void DragBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging)
+            return;
+
+        _dragging = false;
+        DragBar.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private void DragBar_MouseLeave(object sender, MouseEventArgs e)
+    {
+        // 捕获鼠标时不会触发；仅在未拖动状态下误触时兜底
+        if (!_dragging)
+            return;
+
+        _dragging = false;
+        DragBar.ReleaseMouseCapture();
+    }
+
+    /// <summary>当前窗口的 DPI 缩放比（96 DPI = 1.0）。</summary>
+    private double CurrentScale()
+    {
+        if (_hwnd == 0)
+            return 1.0;
+
+        var dpi = GetDpiForWindow(_hwnd);
+        return dpi == 0 ? 1.0 : dpi / 96.0;
+    }
+
+    /// <summary>右下角把手拖动：改变窗口大小（不激活窗口也能拖）。</summary>
+    private void ResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        Width = Math.Clamp(Width + e.HorizontalChange, MinWidth, 900);
+        Height = Math.Clamp(Height + e.VerticalChange, MinHeight, 800);
+    }
+
+    /// <summary>缩放结束：把尺寸写进 config.json，下次打开还是这个大小。</summary>
+    private void ResizeGrip_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _settings.PopupWidth = Width;
+        _settings.PopupHeight = Height;
+        _settings.Save();
+        Log.Debug("弹窗尺寸已记忆：{W:F0}x{H:F0}", Width, Height);
+    }
+
+    /// <summary>Ctrl + 滚轮缩放回答（Zoom 单位是百分比，80~200）。</summary>
+    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control)
+            return;
+
+        AnswerViewer.Zoom = Math.Clamp(
+            AnswerViewer.Zoom + (e.Delta > 0 ? 10 : -10),
+            AnswerViewer.MinZoom, AnswerViewer.MaxZoom);
+        e.Handled = true;
+    }
+
+    private void CloseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        UninstallClickAwayHook();
+        Hide();
+    }
+
+    #endregion
+
+    #region 编辑重查
+
+    private void EditBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editMode)
+            CommitEdit();
+        else
+            EnterEditMode();
+    }
+
+    /// <summary>
+    /// 进入编辑模式：临时移除 WS_EX_NOACTIVATE 让窗口能拿键盘焦点。
+    /// 代价是此刻会抢焦点，所以只在用户主动点「编辑」时发生。
+    /// </summary>
+    private void EnterEditMode()
+    {
+        if (_hwnd == 0)
+            return;
+
+        var style = GetWindowLong(_hwnd, GWL_EXSTYLE);
+        SetWindowLong(_hwnd, GWL_EXSTYLE, style & ~WS_EX_NOACTIVATE);
+        Activate();
+
+        SourceEditor.Text = SourceText.Text;
+        SourceText.Visibility = Visibility.Collapsed;
+        SourceEditor.Visibility = Visibility.Visible;
+        EditBtn.Content = "重查";
+        _editMode = true;
+
+        // 编辑期间不响应「点外部关闭」，避免误关
+        UninstallClickAwayHook();
+
+        SourceEditor.Focus();
+        SourceEditor.SelectAll();
+    }
+
+    private void ExitEditMode()
+    {
+        if (!_editMode)
+            return;
+
+        _editMode = false;
+        SourceEditor.Visibility = Visibility.Collapsed;
+        SourceText.Visibility = Visibility.Visible;
+        EditBtn.Content = "编辑";
+
+        RestoreNoActivate();
+        InstallClickAwayHook();
+    }
+
+    private void RestoreNoActivate()
+    {
+        if (_hwnd == 0)
+            return;
+
+        var style = GetWindowLong(_hwnd, GWL_EXSTYLE);
+        SetWindowLong(_hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    }
+
+    private void CommitEdit()
+    {
+        var text = SourceEditor.Text?.Trim();
+        ExitEditMode();
+
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        SourceText.Text = text;
+        RetryRequested?.Invoke(text);
+    }
+
+    private void SourceEditor_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitEdit();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            // 放弃修改
+            SourceEditor.Text = SourceText.Text;
+            ExitEditMode();
+        }
+    }
+
+    private void SourceEditor_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!_editMode)
+            return;
+
+        // 失焦即退出编辑，但不自动重查（避免误触）
+        var text = SourceEditor.Text?.Trim();
+        ExitEditMode();
+
+        if (!string.IsNullOrWhiteSpace(text))
+            SourceText.Text = text;
+    }
+
+    #endregion
+
+    #region 内容
+
+    /// <summary>先回显原文，再流式追加答案。</summary>
+    public void SetSource(string text) => SourceText.Text = text;
+
+    /// <summary>
+    /// 追加一段流式答案（原始 Markdown）。渲染去抖：120ms 内的多次追加合并成一次重排，
+    /// 避免每个 token 都重建 FlowDocument 造成闪烁和 CPU 抖动。
+    /// </summary>
+    public void AppendAnswer(string chunk)
+    {
+        _answer.Append(chunk);
+
+        // 有正文了：隐藏占位与提示，显示 Markdown 视图
+        LoadingText.Visibility = Visibility.Collapsed;
+        NoticeText.Visibility = Visibility.Collapsed;
+        AnswerViewer.Visibility = Visibility.Visible;
+
+        _renderTimer ??= new DispatcherTimer(
+            TimeSpan.FromMilliseconds(120),
+            DispatcherPriority.Background,
+            (_, _) => RenderAnswer(),
+            Dispatcher);
+        _renderTimer.Stop();
+        _renderTimer.Start();
+    }
+
+    private void RenderAnswer()
+    {
+        _renderTimer?.Stop();
+
+        try
+        {
+            AnswerViewer.Markdown = _answer.ToString();
+            if (AnswerViewer.Document is { } doc)
+                doc.PagePadding = new Thickness(0);
+
+            Log.Debug("Markdown 渲染：Zoom={Zoom:F2} DocumentFont={Font}",
+                AnswerViewer.Zoom, AnswerViewer.Document?.FontSize ?? 0);
+            ScrollAnswerToEnd();
+        }
+        catch (Exception ex)
+        {
+            // 极端情况下（流式截断出畸形 Markdown）退回纯文本，不能让弹窗崩掉
+            Log.Warning(ex, "Markdown 渲染失败，退回纯文本显示");
+            AnswerViewer.Visibility = Visibility.Collapsed;
+            NoticeText.Text = FallbackPlainText();
+            NoticeText.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>
+    /// 流式结束收尾：如果一个字都没收到（模型空回复），把「正在查询…」换成明确提示，
+    /// 避免弹窗一直停在加载态让用户干等。
+    /// </summary>
+    public void FinishAnswer()
+    {
+        if (_answer.Length > 0)
+            return;
+
+        LoadingText.Visibility = Visibility.Collapsed;
+        AnswerViewer.Visibility = Visibility.Collapsed;
+        NoticeText.Text = "模型没有返回内容，请重试一次。";
+        NoticeText.Visibility = Visibility.Visible;
+    }
+
+    public void ClearAnswer()
+    {
+        _answer.Clear();
+        _renderTimer?.Stop();
+
+        AnswerViewer.Markdown = string.Empty;
+        AnswerViewer.Visibility = Visibility.Visible;
+        NoticeText.Visibility = Visibility.Collapsed;
+        NoticeText.Text = string.Empty;
+        LoadingText.Visibility = Visibility.Visible;
+        QualityHint.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 显示/隐藏「识别质量可能不佳」的提示条（OCR 结果疑似乱码时用）。
+    /// </summary>
+    public void SetQualityWarning(bool show, string? message = null)
+    {
+        if (show && !string.IsNullOrWhiteSpace(message))
+            QualityHintText.Text = message;
+
+        QualityHint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 显示一段提示（如识别失败原因），样式与答案区分。
+    /// </summary>
+    public void ShowNotice(string source, string message)
+    {
+        _answer.Clear();
+        _renderTimer?.Stop();
+
+        SourceText.Text = source;
+        LoadingText.Visibility = Visibility.Collapsed;
+        AnswerViewer.Visibility = Visibility.Collapsed;
+        NoticeText.Text = message;
+        NoticeText.Visibility = Visibility.Visible;
+    }
+
+    #endregion
+
+    #region 复制
+
+    private async void CopyBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var text = GetDisplayText();
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        // 复制放后台线程：剪贴板被占用时 Win32 重试会阻塞，不能卡 UI
+        CopyBtn.Content = "复制中…";
+        CopyBtn.IsEnabled = false;
+
+        var (ok, error) = await Task.Run(() => ClipboardWriter.TrySetText(text));
+
+        if (ok)
+        {
+            Log.Information("已复制回答：{Len} 字", text.Length);
+            ShowCopyFeedback("已复制");
+        }
+        else
+        {
+            Log.Warning("复制回答失败：{Error}", error);
+            ShowCopyFeedback("复制失败");
+        }
+    }
+
+    /// <summary>优先复制渲染后的纯文本（去掉 Markdown 记号），没有再退回原始 Markdown。</summary>
+    private string GetDisplayText()
+    {
+        if (NoticeText.Visibility == Visibility.Visible)
+            return NoticeText.Text;
+
+        try
+        {
+            if (AnswerViewer.Document is { } doc)
+            {
+                var text = new TextRange(doc.ContentStart, doc.ContentEnd).Text?.Trim();
+                if (!string.IsNullOrWhiteSpace(text))
+                    return text;
+            }
+        }
+        catch
+        {
+            // 忽略，退回原始 Markdown
+        }
+
+        return _answer.ToString().Trim();
+    }
+
+    private async void ShowCopyFeedback(string message)
+    {
+        CopyBtn.Content = message;
+        CopyBtn.IsEnabled = false;
+
+        await Task.Delay(1200);
+
+        CopyBtn.Content = "复制";
+        CopyBtn.IsEnabled = true;
+    }
+
+    #endregion
+
+    #region 滚动
+
+    private void ScrollAnswerToEnd()
+    {
+        _answerScroll ??= FindDescendant<ScrollViewer>(AnswerViewer);
+        _answerScroll?.ScrollToEnd();
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+
+            var nested = FindDescendant<T>(child);
+            if (nested is not null)
+                return nested;
+        }
+        return null;
+    }
+
+    /// <summary>Markdown 渲染失败时的降级文本（去掉常见标记符号）。</summary>
+    private string FallbackPlainText()
+        => _answer.ToString()
+            .Replace("**", string.Empty)
+            .Replace("```", string.Empty)
+            .Replace("`", string.Empty);
+
+    #endregion
+
+    protected override void OnClosed(EventArgs e)
+    {
+        UninstallClickAwayHook();
+        _renderTimer?.Stop();
+        base.OnClosed(e);
+    }
+
+    #region P/Invoke
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT2
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT2
+    {
+        public int left, top, right, bottom;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern nint SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, nint hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWindowsHookEx(nint hhk);
+
+    [DllImport("user32.dll")]
+    private static extern nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint GetModuleHandle(string? lpModuleName);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint hWnd, out RECT2 lpRect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+    private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
+    private const int MDT_EFFECTIVE_DPI = 0;
+    private const int SW_SHOWNOACTIVATE = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int left, top, right, bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    #endregion
+}

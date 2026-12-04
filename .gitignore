@@ -1,0 +1,26 @@
+# ===== 构建产物 =====
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# ===== 发布 / 分发包（含 config.json，里面有 API Key，绝不能提交） =====
+publish/
+dist/
+*.zip
+
+# ===== 不可再分发的第三方运行时数据（约 60MB，需要自行放置） =====
+# 微信 OCR 的 WeChatOCR.exe / mmmojo / 模型来自腾讯客户端，只在本机使用，不进仓库。
+assets/wco_data/
+
+# ===== 本机运行数据 =====
+# config.json 里有 API Key，绝不提交；仓库里只放 config.sample.json
+**/config.json
+!config.sample.json
+*.log
+.tmp/
+
+# ===== 系统 =====
+Thumbs.db
+desktop.ini
