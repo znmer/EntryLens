@@ -432,6 +432,61 @@ public partial class App : Application
                 Log.Warning(ex, "UI 自检·主窗口检查失败");
             }
 
+            // ⑥ 弹窗嵌套栈：3 层叠加 → 选区读取 → 点外部逐层关闭
+            try
+            {
+                var stack = _provider!.GetRequiredService<ResultPopupStack>();
+                var anchorX = 500;
+                var anchorY = 380;
+
+                var p1 = stack.Create("第一层");
+                p1.AppendAnswer("第一层回答");
+                stack.Show(p1, anchorX, anchorY);
+                await Task.Delay(250);
+
+                var p2 = stack.Create("第二层");
+                p2.AppendAnswer("第二层回答");
+                stack.Show(p2, anchorX, anchorY);
+                await Task.Delay(250);
+
+                var p3 = stack.Create("第三层");
+                p3.AppendAnswer("第三层回答");
+                stack.Show(p3, anchorX, anchorY);
+                await Task.Delay(350);
+
+                Log.Information("UI 自检·弹窗栈：层数={Count} 位置=({L1:F0},{T1:F0}) ({L2:F0},{T2:F0}) ({L3:F0},{T3:F0})",
+                    stack.Windows.Count,
+                    p1.Left, p1.Top, p2.Left, p2.Top, p3.Left, p3.Top);
+
+                // 在最上层全部选中，验证"弹窗选区作为下一次查询词"
+                if (p3.AnswerViewer.Document is { } doc)
+                    p3.AnswerViewer.Selection.Select(doc.ContentStart, doc.ContentEnd);
+                await Task.Delay(150);
+                Log.Information("UI 自检·弹窗栈选区：{Text}", stack.TryGetSelectedText() ?? "(空)");
+
+                stack.HandleOutsideClick(p3);
+                await Task.Delay(250);
+                Log.Information("UI 自检·关闭一层后剩余={Count}", stack.Windows.Count);
+
+                if (stack.Top is { } top2)
+                {
+                    stack.HandleOutsideClick(top2);
+                    await Task.Delay(250);
+                }
+                Log.Information("UI 自检·关闭两层后剩余={Count}", stack.Windows.Count);
+
+                if (stack.Top is { } top1)
+                {
+                    stack.HandleOutsideClick(top1);
+                    await Task.Delay(250);
+                }
+                Log.Information("UI 自检·关闭三层后剩余={Count}", stack.Windows.Count);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·弹窗栈失败");
+            }
+
             // 默认尺寸（用户日常看到的 460×330）再渲一张，确认顶栏按钮不挤、圆角不破
             popup.Width = 460;
             popup.Height = 330;
@@ -671,6 +726,7 @@ public partial class App : Application
         services.AddSingleton<OcrEngineRegistry>();
         services.AddSingleton<ImageTextService>();
         services.AddSingleton<CaptureStatsService>();
+        services.AddSingleton<ResultPopupStack>();
         services.AddSingleton<DiagnosticsService>();
         services.AddSingleton<CaptureCoordinator>();
 
@@ -694,7 +750,7 @@ public partial class App : Application
         });
 
         // 界面
-        services.AddSingleton<ResultPopupWindow>();
+        services.AddTransient<ResultPopupWindow>();
         services.AddSingleton<MainWindow>();
         services.AddTransient<SettingsWindow>();
 
@@ -761,4 +817,5 @@ public partial class App : Application
         base.OnExit(e);
     }
 }
+
 

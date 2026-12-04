@@ -6,14 +6,18 @@ namespace EntryLens.Services;
 
 /// <summary>
 /// 取词编排：把「取词 → 无选区则截图识别 → 流式查询 → 弹窗展示」串成一条流程。
-/// 同时负责埋点（每次取词的来源/耗时/首字延迟写入 <see cref="CaptureStatsService"/>）。
+///
+/// 0.9.2 起支持嵌套查询：
+/// - 如果最上层结果弹窗里有选中文本，快捷键直接用它作为查询词（不用重新框选）；
+/// - 每次查询新开一个弹窗叠加，旧弹窗保留；
+/// - 点弹窗外只关闭最上层，再点关闭下一层（由 <see cref="ResultPopupStack"/> 管理）。
 /// </summary>
 public sealed class CaptureCoordinator
 {
     private readonly TextCapturePipeline _pipeline;
     private readonly ImageTextService _imageText;
     private readonly IQueryService _query;
-    private readonly ResultPopupWindow _popup;
+    private readonly ResultPopupStack _popups;
     private readonly CaptureStatsService _stats;
 
     private CancellationTokenSource? _inFlightCts;
@@ -27,24 +31,18 @@ public sealed class CaptureCoordinator
     /// </summary>
     private (int X, int Y)? _anchor;
 
-    /// <summary>本次请求是否需要重新定位弹窗（编辑重查时不移动现有窗口）。</summary>
-    private bool _repositionOnShow;
-
     public CaptureCoordinator(
         TextCapturePipeline pipeline,
         ImageTextService imageText,
         IQueryService query,
-        ResultPopupWindow popup,
+        ResultPopupStack popups,
         CaptureStatsService stats)
     {
         _pipeline = pipeline;
         _imageText = imageText;
         _query = query;
-        _popup = popup;
+        _popups = popups;
         _stats = stats;
-
-        // 弹窗里「编辑 → 重查」直接复用同一条查询流程
-        _popup.RetryRequested += text => _ = RunWithTextAsync(text);
     }
 
     /// <summary>状态文案变化（供主窗口状态栏显示）。</summary>
@@ -81,80 +79,94 @@ public sealed class CaptureCoordinator
 
         // 锚点取"触发那一刻"的光标位置（物理像素），后面 OCR 期间鼠标再动也不会把弹窗带偏
         _anchor = GetCursorScreenPosition();
-        _repositionOnShow = true;
 
         Log.Information("—— 收到取词请求 ——");
         Log.Debug("弹窗锚点（触发时）：({X},{Y})", _anchor.Value.X, _anchor.Value.Y);
 
         try
         {
-            // ① 先取选区（L1 UIA → L2 剪贴板）
-            var result = await _pipeline.CaptureAsync(timeoutMs: 500, ct);
-            string? text = result.HasText ? result.Text : null;
-            var source = result.Source;
-            var captureMs = result.ElapsedMs;
+            string? text = null;
+            var source = CaptureSource.Uia;
+            var captureMs = 0L;
             var lowQuality = false;
 
-            Log.Information("取词结果：来源={Source} 有文本={HasText} 长度={Len} 耗时={Ms}ms",
-                source, result.HasText, text?.Length ?? 0, captureMs);
-
-            // ② 无选区 → 截图框选 + 识别
-            if (string.IsNullOrWhiteSpace(text))
+            // ① 嵌套查询：最上层弹窗里有选中文本时，直接拿它查
+            var nestedSelection = _popups.TryGetSelectedText();
+            if (!string.IsNullOrWhiteSpace(nestedSelection))
             {
-                SetStatus("未取到选区，进入截图识别…");
-                Log.Information("未取到选区，进入截图框选");
+                text = nestedSelection;
+                captureMs = 0;
+                Log.Information("从结果弹窗选区取词：{Len} 字 预览={Preview}",
+                    text.Length, Preview(text));
+                SetStatus($"从弹窗选区取词：{text.Length} 字");
+            }
+            else
+            {
+                // ② 正常取词（L1 UIA → L2 剪贴板）
+                var result = await _pipeline.CaptureAsync(timeoutMs: 500, ct);
+                text = result.HasText ? result.Text : null;
+                source = result.Source;
+                captureMs = result.ElapsedMs;
 
-                var ocr = await CaptureScreenshotOcrAsync(ct);
+                Log.Information("取词结果：来源={Source} 有文本={HasText} 长度={Len} 耗时={Ms}ms",
+                    source, result.HasText, text?.Length ?? 0, captureMs);
 
-                if (ocr is null)
+                // ③ 无选区 → 截图框选 + 识别
+                if (string.IsNullOrWhiteSpace(text))
                 {
-                    // 用户主动取消（Esc / 右键 / 框选太小），不弹提示，也不计入失败统计
-                    Log.Information("截图流程被取消");
-                    SetStatus("已取消截图");
-                    return;
+                    SetStatus("未取到选区，进入截图识别…");
+                    Log.Information("未取到选区，进入截图框选");
+
+                    var ocr = await CaptureScreenshotOcrAsync(ct);
+
+                    if (ocr is null)
+                    {
+                        // 用户主动取消（Esc / 右键 / 框选太小），不弹提示，也不计入失败统计
+                        Log.Information("截图流程被取消");
+                        SetStatus("已取消截图");
+                        return;
+                    }
+
+                    if (!ocr.Success)
+                    {
+                        Log.Warning("截图识别失败：{Reason} / {Detail}", ocr.Reason, ocr.Detail);
+
+                        SetStatus($"截图识别失败：{DescribeFailure(ocr.Reason)}");
+
+                        // Detail 里通常是具体原因（例如「微信 OCR：不可用（缺少 xxx）」），
+                        // 拼在通用提示后面，用户不用翻日志就知道该修什么。
+                        var notice = string.IsNullOrWhiteSpace(ocr.Detail)
+                            ? ocr.Hint
+                            : $"{ocr.Hint}\n\n具体原因：{ocr.Detail}";
+
+                        ShowNoticePopup("截图文字识别 · 失败", notice);
+
+                        _stats.Record(new CaptureRecord(
+                            DateTime.Now, CaptureSource.Ocr, sw.ElapsedMilliseconds, false, 0, null));
+                        CaptureCompleted?.Invoke();
+                        return;
+                    }
+
+                    text = ocr.Text!;
+                    source = CaptureSource.Ocr;
+                    captureMs = sw.ElapsedMilliseconds;
+                    lowQuality = ocr.LowQuality;
+
+                    if (ocr.LowQuality)
+                    {
+                        SetStatus($"截图识别完成，但质量可能不佳（{text.Length} 字）");
+                        Log.Warning("截图识别质量偏低，仍继续查询");
+                    }
+                    else
+                    {
+                        SetStatus($"截图识别成功：{text.Length} 字");
+                    }
+
+                    Log.Information("截图识别成功：{Len} 字 低质量={Low}", text.Length, ocr.LowQuality);
                 }
-
-                if (!ocr.Success)
-                {
-                    Log.Warning("截图识别失败：{Reason} / {Detail}", ocr.Reason, ocr.Detail);
-
-                    SetStatus($"截图识别失败：{DescribeFailure(ocr.Reason)}");
-
-                    // Detail 里通常是具体原因（例如「微信 OCR：不可用（缺少 xxx）」），
-                    // 拼在通用提示后面，用户不用翻日志就知道该修什么。
-                    var notice = string.IsNullOrWhiteSpace(ocr.Detail)
-                        ? ocr.Hint
-                        : $"{ocr.Hint}\n\n具体原因：{ocr.Detail}";
-
-                    _popup.ClearAnswer();
-                    _popup.ShowNotice("截图文字识别 · 失败", notice);
-                    ShowPopup();
-
-                    _stats.Record(new CaptureRecord(
-                        DateTime.Now, CaptureSource.Ocr, sw.ElapsedMilliseconds, false, 0, null));
-                    CaptureCompleted?.Invoke();
-                    return;
-                }
-
-                text = ocr.Text!;
-                source = CaptureSource.Ocr;
-                captureMs = sw.ElapsedMilliseconds;
-                lowQuality = ocr.LowQuality;
-
-                if (ocr.LowQuality)
-                {
-                    SetStatus($"截图识别完成，但质量可能不佳（{text.Length} 字）");
-                    Log.Warning("截图识别质量偏低，仍继续查询");
-                }
-                else
-                {
-                    SetStatus($"截图识别成功：{text.Length} 字");
-                }
-
-                Log.Information("截图识别成功：{Len} 字 低质量={Low}", text.Length, ocr.LowQuality);
             }
 
-            // ③ 弹窗流式查询
+            // ④ 新开一个弹窗做流式查询（旧弹窗保留，形成嵌套栈）
             var firstTokenMs = await QueryAndShowAsync(text, ct, lowQuality);
 
             _stats.Record(new CaptureRecord(
@@ -173,22 +185,19 @@ public sealed class CaptureCoordinator
     }
 
     /// <summary>
-    /// 直接用给定文本查询（弹窗内编辑后重查走这条，不计入取词统计）。
+    /// 用给定文本在指定弹窗里重查（弹窗内编辑后重查走这条，不计入取词统计）。
     /// </summary>
-    public async Task RunWithTextAsync(string text)
+    public async Task RunWithTextAsync(string text, ResultPopupWindow popup)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrWhiteSpace(text) || popup.IsClosed)
             return;
 
         var ct = BeginNewRequest().Token;
-
-        // 编辑重查：弹窗已经开着，保持当前位置，不要因为光标在弹窗上而把它挪走
         _anchor = null;
-        _repositionOnShow = false;
 
         try
         {
-            await QueryAndShowAsync(text, ct);
+            await QueryAndShowAsync(text, ct, existingPopup: popup);
         }
         catch (OperationCanceledException)
         {
@@ -208,33 +217,50 @@ public sealed class CaptureCoordinator
     }
 
     /// <summary>执行查询并渲染，返回首字延迟（毫秒）。</summary>
-    private async Task<long?> QueryAndShowAsync(string text, CancellationToken ct, bool lowQuality = false)
+    private async Task<long?> QueryAndShowAsync(
+        string text, CancellationToken ct, bool lowQuality = false,
+        ResultPopupWindow? existingPopup = null)
     {
         var sw = Stopwatch.StartNew();
 
-        _popup.ClearAnswer();
-        _popup.SetSource(text);
-        _popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
-
-        if (_repositionOnShow || !_popup.IsVisible)
+        ResultPopupWindow popup;
+        if (existingPopup is null || existingPopup.IsClosed)
         {
-            ShowPopup();
-            _repositionOnShow = false;
+            popup = _popups.Create(text);
+            popup.RetryRequested += retryText => _ = RunWithTextAsync(retryText, popup);
+            popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
+
+            var anchor = _anchor ?? GetCursorScreenPosition();
+            _popups.Show(popup, anchor.X, anchor.Y);
+        }
+        else
+        {
+            popup = existingPopup;
+            popup.ClearAnswer();
+            popup.SetSource(text);
+            popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
         }
 
         long? firstTokenMs = null;
         await foreach (var chunk in _query.QueryStreamAsync(text, ct))
         {
+            if (popup.IsClosed)
+            {
+                Log.Information("弹窗已关闭，停止流式渲染");
+                break;
+            }
+
             if (firstTokenMs is null)
             {
                 firstTokenMs = sw.ElapsedMilliseconds;
                 SetStatus($"首字延迟 {firstTokenMs}ms");
                 Log.Information("首字延迟 {Ms}ms", firstTokenMs);
             }
-            _popup.AppendAnswer(chunk);
+            popup.AppendAnswer(chunk);
         }
 
-        _popup.FinishAnswer();
+        if (!popup.IsClosed)
+            popup.FinishAnswer();
 
         sw.Stop();
         SetStatus($"完成（总 {sw.ElapsedMilliseconds}ms，首字 {firstTokenMs ?? 0}ms）");
@@ -244,13 +270,28 @@ public sealed class CaptureCoordinator
         return firstTokenMs;
     }
 
+    private void ShowNoticePopup(string source, string message)
+    {
+        var popup = _popups.Create(source);
+        popup.ShowNotice(source, message);
+
+        var anchor = _anchor ?? GetCursorScreenPosition();
+        _popups.Show(popup, anchor.X, anchor.Y);
+    }
+
     private void ReportError(Exception ex)
     {
         Log.Error(ex, "查询流程异常");
         SetStatus($"异常：{ex.Message}");
-        _popup.ClearAnswer();
-        _popup.ShowNotice("查询出错", $"发生异常：\n{ex.Message}");
-        _popup.ShowAtCursor();
+
+        try
+        {
+            ShowNoticePopup("查询出错", $"发生异常：\n{ex.Message}");
+        }
+        catch (Exception popupEx)
+        {
+            Log.Warning(popupEx, "显示错误弹窗失败");
+        }
     }
 
     /// <summary>
@@ -287,21 +328,15 @@ public sealed class CaptureCoordinator
         return await _imageText.RecognizeAsync(region, ct);
     }
 
-    /// <summary>按锚点展开弹窗；没有锚点（编辑重查等）时退回当前鼠标位置。</summary>
-    private void ShowPopup()
-    {
-        if (_anchor is { } anchor)
-            _popup.ShowAt(anchor.X, anchor.Y);
-        else
-            _popup.ShowAtCursor();
-    }
-
     /// <summary>当前鼠标的屏幕物理坐标（WinForms 已随 WPF 一起启用，省得再写 P/Invoke）。</summary>
     private static (int X, int Y) GetCursorScreenPosition()
     {
         var position = System.Windows.Forms.Cursor.Position;
         return (position.X, position.Y);
     }
+
+    private static string Preview(string text)
+        => text.Length <= 40 ? text : text[..40] + "…";
 
     private static string DescribeFailure(OcrFailureReason reason) => reason switch
     {
@@ -313,7 +348,10 @@ public sealed class CaptureCoordinator
         _ => "未知原因",
     };
 
-    /// <summary>取消在途请求（退出时调用）。</summary>
-    public void Cancel() => _inFlightCts?.Cancel();
+    /// <summary>取消在途请求、关闭所有结果弹窗（退出时调用）。</summary>
+    public void Cancel()
+    {
+        _inFlightCts?.Cancel();
+        _popups.CloseAll();
+    }
 }
-
