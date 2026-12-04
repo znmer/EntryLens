@@ -1,0 +1,89 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- MouseKeyHook 的 MouseButtons 来自 WinForms；WPF+WinForms 混用是官方支持的标准做法 -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- ===== 产品信息（上线前改这里即可） ===== -->
+    <!-- 程序集/ exe 文件名：EntryLens.exe（工程名仍是 TermQueryTool，命名空间不变） -->
+    <AssemblyName>EntryLens</AssemblyName>
+    <AssemblyTitle>EntryLens</AssemblyTitle>
+    <Product>EntryLens</Product>
+    <Company>ZNmer</Company>
+    <Copyright>© 2026 ZNmer</Copyright>
+    <Description>EntryLens — a hotkey-driven AI lookup lens for any word, term, error or code snippet.</Description>
+    <Version>0.9.0</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <RepositoryUrl>https://github.com/ZNmer</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 应用/托盘图标：同时作为 WPF 资源，窗口 Icon 用 pack URI 引用 -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- UseWindowsForms 会全局注入这两个 using，导致 Point/Application/MouseEventArgs 与 WPF 二义性；
+         移除全局注入，需要的文件自行 using -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.183">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="MouseKeyHook" Version="5.7.1" />
+    <PackageReference Include="NHotkey.Wpf" Version="4.0.0" />
+    <!-- Markdown → FlowDocument 渲染（WPF 专用，MIT；项目书选型里就是它） -->
+    <PackageReference Include="MdXaml" Version="1.27.0" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="8.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.10" />
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+
+    <!-- RapidOCR（PaddleOCR 的 ONNX 推理版）：纯托管 + onnxruntime，可分发 -->
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" />
+    <!-- 微信 OCR 引擎的托管壳（protobuf 与 json 是它的硬依赖） -->
+    <PackageReference Include="Google.Protobuf" Version="3.29.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 微信 OCR 引擎形态是 exe + 原生 IPC 库，只能以 dll 形式引用。
+         注意：必须写成「文件路径」形式，不能写 Include="WeChatOcr" + HintPath。
+         因为下面把 wco_data 整个目录挂成 None（含 WeChatOCR.exe），而 MSBuild 的
+         {CandidateAssemblyFiles}（= Content + None）排 HintPath 前面，会让 exe
+         抢先按名字匹配到引用，报 MSB3246「PE image does not have metadata」+ CS0246。 -->
+    <Reference Include="..\libs\WeChatOcr.dll">
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 微信 OCR 运行时（WeChatOCR.exe + mmmojo + 模型，约 61MB），随程序放到输出目录 -->
+    <None Include="..\assets\wco_data\**\*"
+          Link="wco_data\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- RapidOCR 中文识别模型：NuGet 只带拉丁模型，中文 rec 模型自备 -->
+    <None Update="models\zh\**\*"
+          CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+{
+  "ConfigVersion": 1,
+  "HotKeyModifiers": 0,
+  "HotKeyVk": 119,
+  "MouseTriggerEnabled": false,
+  "MouseTriggerButtons": 2,
+  "ApiEndpoint": "https://api.deepseek.com/chat/completions",
+  "ApiKey": "",
+  "TextModel": "deepseek-v4-flash",
+  "VisionModel": "deepseek-v4-flash-vision-exp",
+  "MaxTokens": 400,
+  "ImageRecognition": "WeChatOcr",
+  "PopupWidth": 460,
+  "PopupHeight": 330,
+  "AutoStart": false,
+  "StartMinimized": false
+}

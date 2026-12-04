@@ -1,0 +1,45 @@
+// 取词底座所需的 Win32 API 声明（供 CsWin32 源生成器生成）
+// 来源：STranslate ClipboardHelper / MouseHookService 用到的 P/Invoke 清单
+
+// ---- 剪贴板 ----
+OpenClipboard
+CloseClipboard
+EmptyClipboard
+SetClipboardData
+GetClipboardData
+IsClipboardFormatAvailable
+GetClipboardSequenceNumber
+RegisterClipboardFormat
+GlobalAlloc
+GlobalFree
+GlobalLock
+GlobalUnlock
+GlobalSize
+GetOEMCP
+
+// ---- 键盘输入模拟 ----
+SendInput
+MapVirtualKey
+
+// ---- 前台窗口 ----
+GetForegroundWindow
+
+// ---- 全局热键 ----
+RegisterHotKey
+UnregisterHotKey
+
+// ---- 鼠标钩子 ----
+SetWindowsHookEx
+UnhookWindowsHookEx
+CallNextHookEx
+GetMessage
+PeekMessage
+TranslateMessage
+DispatchMessage
+PostThreadMessage
+GetCurrentThreadId
+GetSystemMetrics
+GetDoubleClickTime
+GetModuleHandle
+LoadCursor
+GetCursorInfo
