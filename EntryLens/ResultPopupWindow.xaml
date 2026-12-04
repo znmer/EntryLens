@@ -75,14 +75,11 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 按钮区：编辑 / 复制 / 关闭，各自独立，不与拖动区重叠 -->
+                <!-- 按钮区：复制 / 关闭（编辑改为直接点原文框，省一步点击） -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
                             Margin="0,0,6,0">
-                    <Button x:Name="EditBtn" Content="编辑" Style="{StaticResource TitleButton}"
-                            MinWidth="44" Height="24" ToolTip="修改识别到的文字后重新查询"
-                            Click="EditBtn_Click"/>
                     <Button x:Name="CopyBtn" Content="复制" Style="{StaticResource TitleButton}"
-                            MinWidth="44" Height="24" Margin="2,0,0,0" ToolTip="复制回答"
+                            MinWidth="44" Height="24" ToolTip="复制回答"
                             Click="CopyBtn_Click"/>
                     <Button x:Name="CloseBtn" Content="✕" Style="{StaticResource TitleButton}"
                             Width="28" Height="24" Margin="2,0,0,0" ToolTip="关闭"
@@ -94,9 +91,11 @@
                         Background="#0F000000" IsHitTestVisible="False"/>
             </Grid>
 
-            <!-- ===== 原文回显区（可切换为编辑框） ===== -->
-            <Border Grid.Row="1" Background="#F3F4F6" CornerRadius="6"
-                    Padding="10,8" Margin="12,10,12,6">
+            <!-- ===== 原文回显区（点击即可切换为编辑框，省一个「编辑」按钮） ===== -->
+            <Border x:Name="SourceBox" Grid.Row="1" Background="#F3F4F6" CornerRadius="6"
+                    Padding="10,8" Margin="12,10,12,6"
+                    Cursor="IBeam" ToolTip="点击可修改识别到的文字并重新查询"
+                    MouseLeftButtonUp="SourceBox_MouseLeftButtonUp">
                 <Grid>
                     <TextBlock x:Name="SourceText" TextWrapping="Wrap" FontSize="13"
                                Foreground="#555555" MaxHeight="80"/>

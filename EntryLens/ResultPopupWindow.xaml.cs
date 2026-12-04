@@ -372,19 +372,30 @@ public partial class ResultPopupWindow : Window
 
     #region 编辑重查
 
-    private void EditBtn_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 点击原文框进入编辑：去掉「编辑」按钮，直接点词条框就改，少一步。
+    /// 识别失败提示弹窗不进入编辑（那里的"原文"只是个标题）。
+    /// </summary>
+    private void SourceBox_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_editMode)
-            CommitEdit();
-        else
-            EnterEditMode();
+            return;
+
+        if (NoticeText.Visibility == Visibility.Visible)
+            return;
+
+        if (string.IsNullOrWhiteSpace(SourceText.Text))
+            return;
+
+        EnterEditMode();
+        e.Handled = true;
     }
 
     /// <summary>
     /// 进入编辑模式：临时移除 WS_EX_NOACTIVATE 让窗口能拿键盘焦点。
-    /// 代价是此刻会抢焦点，所以只在用户主动点「编辑」时发生。
+    /// 代价是此刻会抢焦点，所以只在用户主动点原文框时发生。
     /// </summary>
-    private void EnterEditMode()
+    internal void EnterEditMode()
     {
         if (_hwnd == 0)
             return;
@@ -396,7 +407,6 @@ public partial class ResultPopupWindow : Window
         SourceEditor.Text = SourceText.Text;
         SourceText.Visibility = Visibility.Collapsed;
         SourceEditor.Visibility = Visibility.Visible;
-        EditBtn.Content = "重查";
         _editMode = true;
 
         // 编辑期间不响应「点外部关闭」，避免误关
@@ -406,7 +416,8 @@ public partial class ResultPopupWindow : Window
         SourceEditor.SelectAll();
     }
 
-    private void ExitEditMode()
+    /// <summary>退出编辑模式（Enter 提交 / Esc 放弃 / 失焦时调用）。</summary>
+    internal void ExitEditMode()
     {
         if (!_editMode)
             return;
@@ -414,7 +425,6 @@ public partial class ResultPopupWindow : Window
         _editMode = false;
         SourceEditor.Visibility = Visibility.Collapsed;
         SourceText.Visibility = Visibility.Visible;
-        EditBtn.Content = "编辑";
 
         RestoreNoActivate();
         InstallClickAwayHook();

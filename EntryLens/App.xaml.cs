@@ -382,7 +382,24 @@ public partial class App : Application
             await Task.Delay(900);   // 等去抖渲染 + 滚动到底
             RenderWindowToPng(popup, "uitest-popup-markdown.png");
 
-            // ③ 复制链路：点一下「复制」按钮，再从剪贴板读回验证（后台写剪贴板 + 重试逻辑）
+            // ③ 编辑入口：点原文框直接进入编辑（旧「编辑」按钮已移除）
+            try
+            {
+                popup.EnterEditMode();
+                await Task.Delay(200);
+                Log.Information("UI 自检·点原文编辑：编辑框={Editor} 文本={Text}",
+                    popup.SourceEditor.Visibility, popup.SourceEditor.Text);
+                popup.ExitEditMode();
+                await Task.Delay(200);
+                Log.Information("UI 自检·退出编辑：编辑框={Editor} 原文={Source}",
+                    popup.SourceEditor.Visibility, popup.SourceText.Visibility);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·编辑入口检查失败");
+            }
+
+            // ④ 复制链路：点一下「复制」按钮，再从剪贴板读回验证（后台写剪贴板 + 重试逻辑）
             try
             {
                 popup.CopyBtn.RaiseEvent(

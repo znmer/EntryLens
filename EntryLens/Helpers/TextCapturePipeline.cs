@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Serilog;
 
 namespace EntryLens.Helpers;
@@ -47,35 +48,48 @@ public sealed class TextCapturePipeline
     /// <summary>
     /// 执行取词。返回 <see cref="TextCaptureResult"/>；<see cref="TextCaptureResult.HasText"/> 为 false 表示确认无选区。
     /// </summary>
-    /// <param name="timeoutMs">总超时（毫秒），默认 500。UIA 最多占其中 250ms。</param>
+    /// <param name="timeoutMs">单级超时（毫秒），默认 500。UIA 最多占其中 250ms。</param>
     public async Task<TextCaptureResult> CaptureAsync(int timeoutMs = 500, CancellationToken ct = default)
     {
         await _captureLock.WaitAsync(ct);
         try
         {
             var sw = Stopwatch.StartNew();
+            var foreground = DescribeForeground();
+            Log.Debug("取词开始：前台进程={Process}", foreground);
 
             // ① L1：UIA TextPattern。最快、最干净，不碰剪贴板
             var uiaBudget = Math.Min(250, timeoutMs);
             var uiaText = await _uia.TryGetSelectedTextAsync(uiaBudget, ct);
-            Log.Debug("L1 UIA：{Result}（{Ms}ms）",
+            Log.Debug("L1 UIA：{Result}（{Ms}ms，前台={Process}）",
                 string.IsNullOrWhiteSpace(uiaText) ? "未命中" : $"命中 {uiaText.Length} 字",
-                sw.ElapsedMilliseconds);
+                sw.ElapsedMilliseconds, foreground);
+
+            // 浏览器 / Electron 的 UIA 提供器是懒加载的：第一次查询可能还没就绪
+            // （表现为 L1 几毫秒就返回空）。隔一小会儿再问一次，能明显提高这类窗口的命中率。
+            if (string.IsNullOrWhiteSpace(uiaText))
+            {
+                await Task.Delay(120, ct);
+                uiaText = await _uia.TryGetSelectedTextAsync(uiaBudget, ct);
+                Log.Debug("L1 UIA（重试）：{Result}（{Ms}ms）",
+                    string.IsNullOrWhiteSpace(uiaText) ? "未命中" : $"命中 {uiaText.Length} 字",
+                    sw.ElapsedMilliseconds);
+            }
 
             if (!string.IsNullOrWhiteSpace(uiaText))
                 return new TextCaptureResult(uiaText, CaptureSource.Uia, sw.ElapsedMilliseconds);
 
-            // ② L2：剪贴板（Ctrl+C + 序号比对 + 忽略标记防污染）
-            var remaining = Math.Max(80, timeoutMs - (int)sw.ElapsedMilliseconds);
+            // ② L2：剪贴板（Ctrl+C + 序号比对 + 忽略标记防污染；内部含按键释放等待与重试）
+            var remaining = Math.Max(250, timeoutMs - (int)sw.ElapsedMilliseconds);
             var clipText = await ClipboardHelper.GetSelectedTextAsync(remaining, preferUia: false, ct);
-            Log.Debug("L2 剪贴板：{Result}（{Ms}ms）",
+            Log.Debug("L2 剪贴板：{Result}（{Ms}ms，前台={Process}）",
                 string.IsNullOrWhiteSpace(clipText) ? "未命中" : $"命中 {clipText.Length} 字",
-                sw.ElapsedMilliseconds);
+                sw.ElapsedMilliseconds, foreground);
 
             if (!string.IsNullOrWhiteSpace(clipText))
                 return new TextCaptureResult(clipText, CaptureSource.Clipboard, sw.ElapsedMilliseconds);
 
-            Log.Information("两级取词均未命中，交给截图识别");
+            Log.Information("两级取词均未命中，交给截图识别（前台进程={Process}）", foreground);
             return TextCaptureResult.Empty(sw.ElapsedMilliseconds);
         }
         finally
@@ -83,5 +97,32 @@ public sealed class TextCapturePipeline
             _captureLock.Release();
         }
     }
-}
 
+    /// <summary>当前前台窗口所属进程（出问题时最关键的排查信息：到底是哪个程序取不到词）。</summary>
+    private static string DescribeForeground()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == 0)
+                return "(无前台窗口)";
+
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0)
+                return "(未知 pid)";
+
+            using var process = Process.GetProcessById((int)pid);
+            return $"{process.ProcessName}(pid={pid})";
+        }
+        catch (Exception ex)
+        {
+            return $"(无法读取: {ex.GetType().Name})";
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
+}

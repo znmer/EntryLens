@@ -17,7 +17,9 @@
         <!-- 左上角：软件图标 + 产品名（WPF-UI 的 TitleBar 用 Header 放左侧自定义内容） -->
         <ui:TitleBar Grid.Row="0" ShowMaximize="False">
             <ui:TitleBar.Header>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- 左侧留 ~4 个空格的缩进，避免图标贴着窗口边缘 -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                            Margin="28,0,0,0">
                     <Image Source="Assets/app.ico" Width="16" Height="16"
                            Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="EntryLens" FontSize="12" VerticalAlignment="Center"/>

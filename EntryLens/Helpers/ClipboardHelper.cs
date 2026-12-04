@@ -123,13 +123,52 @@ public class ClipboardHelper
 
     /// <summary>
     /// 模拟复制并读取选中文本。
+    ///
+    /// 0.9.4 起做了两处加固（"选了词却进了截图"问题）：
+    /// 1) 等热键的 Ctrl/Alt/Shift/Win 物理松开再模拟 Ctrl+C——回调触发时修饰键往往还按着，
+    ///    某些程序会把注入的 C 当成普通字符，剪贴板完全不变；
+    /// 2) 第一次没取到就再试一次，并分别记录剪贴板序号，方便日志里定位是哪一步失败。
     /// </summary>
     private static async Task<string?> GetSelectedTextFromClipboardAsync(int timeout, CancellationToken cancellation)
     {
-        cancellation.ThrowIfCancellationRequested();
+        const int attempts = 2;
+        var perAttempt = Math.Max(180, timeout / attempts);
+
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            try
+            {
+                var text = await CopySelectionOnceAsync(perAttempt, attempt, cancellation);
+                if (!string.IsNullOrWhiteSpace(text))
+                    return text.Trim();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 剪贴板被占用等瞬时问题：记日志后重试一次，不要直接放弃整次取词
+                Serilog.Log.Warning(ex, "剪贴板取词第 {Attempt} 次失败", attempt);
+            }
+
+            if (attempt < attempts)
+                await Task.Delay(100, cancellation);
+        }
+
+        return null;
+    }
+
+    /// <summary>单次「模拟复制 + 读取」。</summary>
+    private static async Task<string?> CopySelectionOnceAsync(
+        int timeout, int attempt, CancellationToken cancellation)
+    {
+        await WaitHotkeyModifiersReleasedAsync(cancellation);
 
         var originalText = GetText();
         uint originalSequence = PInvoke.GetClipboardSequenceNumber();
+        Serilog.Log.Debug("剪贴板取词第 {Attempt} 次：原序号={Sequence} 原内容={Length} 字",
+            attempt, originalSequence, originalText?.Length ?? 0);
 
         // 发送复制命令
         cancellation.ThrowIfCancellationRequested();
@@ -162,6 +201,10 @@ public class ClipboardHelper
         if (hasSequenceChanged && !string.IsNullOrEmpty(currentText))
             TryAddIgnoreFormats(textSequence);
 
+        Serilog.Log.Debug(
+            "剪贴板取词第 {Attempt} 次结束：序号变化={Changed} 新序号={Sequence} 新内容={Length} 字",
+            attempt, hasSequenceChanged, textSequence, currentText?.Length ?? 0);
+
         // 如果序列号变化了，或者内容发生了变化，或者原本就没有内容
         if (hasSequenceChanged || currentText != originalText || string.IsNullOrEmpty(originalText))
         {
@@ -169,6 +212,45 @@ public class ClipboardHelper
         }
 
         return null; // 没有检测到变化
+    }
+
+    /// <summary>
+    /// 等热键的修饰键物理松开（最多 150ms）。
+    /// 热键回调在按键按下瞬间触发，此时用户可能还按着 Ctrl；带着修饰键注入 Ctrl+C 时，
+    /// 部分程序会把注入的 C 当成普通按键（不复制），表现为"剪贴板没变化 → 进截图"。
+    /// </summary>
+    private static async Task WaitHotkeyModifiersReleasedAsync(CancellationToken cancellation)
+    {
+        var deadline = Environment.TickCount64 + 150;
+        while (Environment.TickCount64 < deadline)
+        {
+            cancellation.ThrowIfCancellationRequested();
+
+            var stillHeld = IsKeyDown(User32.VK_CONTROL)
+                            || IsKeyDown(User32.VK_SHIFT)
+                            || IsKeyDown(User32.VK_MENU)
+                            || IsKeyDown(User32.VK_LWIN)
+                            || IsKeyDown(User32.VK_RWIN);
+            if (!stillHeld)
+                return;
+
+            await Task.Delay(10, cancellation);
+        }
+    }
+
+    private static bool IsKeyDown(int virtualKey)
+        => (User32.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+
+    private static class User32
+    {
+        public const int VK_SHIFT = 0x10;
+        public const int VK_CONTROL = 0x11;
+        public const int VK_MENU = 0x12;
+        public const int VK_LWIN = 0x5B;
+        public const int VK_RWIN = 0x5C;
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
     }
 
     #region TextCopy
