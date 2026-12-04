@@ -56,6 +56,12 @@ public partial class ResultPopupWindow : Window
 
     private readonly AppSettings _settings;
 
+    /// <summary>所属弹窗栈（嵌套查询用）；单测/独立使用时为 null。</summary>
+    public ResultPopupStack? Manager { get; set; }
+
+    /// <summary>窗口是否已被关闭（关闭后流式追加要停止）。</summary>
+    public bool IsClosed { get; private set; }
+
     /// <summary>用户在弹窗里改完识别文本后要求重查。</summary>
     public event Action<string>? RetryRequested;
 
@@ -225,6 +231,15 @@ public partial class ResultPopupWindow : Window
         _clickProc = null;
     }
 
+    /// <summary>弹窗栈用：安装/卸下"点外部关闭"钩子（只有最上层才装）。</summary>
+    internal void EnsureClickAwayHook(bool install)
+    {
+        if (install)
+            InstallClickAwayHook();
+        else
+            UninstallClickAwayHook();
+    }
+
     private nint ClickHookProc(int nCode, nint wParam, nint lParam)
     {
         if (nCode >= 0 && (uint)wParam == WM_LBUTTONDOWN)
@@ -237,11 +252,19 @@ public partial class ResultPopupWindow : Window
 
             if (!inside)
             {
-                // 在 UI 线程隐藏，避免跨线程操作窗口
+                // 在 UI 线程处理，避免跨线程操作窗口
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    UninstallClickAwayHook();
-                    Hide();
+                    if (Manager is not null)
+                    {
+                        // 交给弹窗栈：只关闭最上层，实现"点几次关几层"
+                        Manager.HandleOutsideClick(this);
+                    }
+                    else
+                    {
+                        UninstallClickAwayHook();
+                        Hide();
+                    }
                 }));
             }
         }
@@ -336,8 +359,13 @@ public partial class ResultPopupWindow : Window
 
     private void CloseBtn_Click(object sender, RoutedEventArgs e)
     {
-        UninstallClickAwayHook();
-        Hide();
+        if (Manager is not null)
+            Manager.CloseWindow(this);
+        else
+        {
+            UninstallClickAwayHook();
+            Hide();
+        }
     }
 
     #endregion
@@ -524,6 +552,33 @@ public partial class ResultPopupWindow : Window
     }
 
     /// <summary>
+    /// 取弹窗内当前选中的文本（嵌套查询用）。
+    /// 只认最上层弹窗的选区，避免把下层旧窗口里的选择带进来。
+    /// </summary>
+    public string? GetSelectedText()
+    {
+        try
+        {
+            var text = AnswerViewer.Selection?.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(text))
+                return text;
+
+            if (_editMode)
+            {
+                var edited = SourceEditor.SelectedText?.Trim();
+                if (!string.IsNullOrWhiteSpace(edited))
+                    return edited;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "读取弹窗选区失败（可忽略）");
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 显示/隐藏「识别质量可能不佳」的提示条（OCR 结果疑似乱码时用）。
     /// </summary>
     public void SetQualityWarning(bool show, string? message = null)
@@ -648,6 +703,7 @@ public partial class ResultPopupWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        IsClosed = true;
         UninstallClickAwayHook();
         _renderTimer?.Stop();
         base.OnClosed(e);
