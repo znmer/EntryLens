@@ -7,24 +7,30 @@ namespace EntryLens.Services;
 /// <summary>截图后用什么识别文字。</summary>
 public enum ImageRecognitionMode
 {
-    /// <summary>系统内建 OCR（Windows.Media.Ocr）——免依赖、离线，但对中文小字和符号一般。</summary>
+    // 0/1/2 是 0.9.2 及更早版本的选项，已从界面移除；
+    // 保留枚举名只为让老 config.json 能正常反序列化，Load() 会把它们统一迁移成 WeChatOcr。
+
+    /// <summary>【已移除】系统内建 OCR。</summary>
     SystemOcr = 0,
 
-    /// <summary>视觉大模型（把图片直接发给模型）——能对付表格、公式、竖排、艺术字，但联网且计费。</summary>
+    /// <summary>【已移除】视觉大模型直接读图。</summary>
     VisionModel = 1,
 
-    /// <summary>
-    /// 本地引擎优先，识别不到或失败时自动交给视觉模型。
-    /// 本地引擎按质量顺序挑：微信 OCR → RapidOCR → 系统 OCR。
-    /// （名字沿用旧版，配置值不变，避免老 config.json 反序列化失败）
-    /// </summary>
+    /// <summary>【已移除】本地引擎优先、失败再交给视觉模型。</summary>
     SystemOcrThenVision = 2,
 
     /// <summary>微信 OCR——和微信「截图识字」同一套引擎，中文/中英混排质量最好，完全离线。</summary>
     WeChatOcr = 3,
 
-    /// <summary>RapidOCR——PaddleOCR 的 ONNX 版，开源可分发，质量接近微信。</summary>
+    /// <summary>RapidOCR——PaddleOCR 的 ONNX 版，开源可分发，作为备选引擎。</summary>
     RapidOcr = 4,
+}
+
+/// <summary>AI 回答使用的语言。</summary>
+public enum AnswerLanguage
+{
+    Chinese = 0,
+    English = 1,
 }
 
 /// <summary>
@@ -38,8 +44,9 @@ public sealed class AppSettings
     /// <summary>
     /// 配置结构版本。用于「老配置升级到新默认」这类一次性迁移。
     /// 老版本 config.json 里没有这个字段（反序列化后为 null），据此判断需要迁移。
+    /// v2：移除系统 OCR / 视觉模型 / 本地优先三项；新增外观、回答语言、自定义提示词。
     /// </summary>
-    public const int CurrentConfigVersion = 1;
+    public const int CurrentConfigVersion = 2;
 
     /// <summary>配置版本号；null 表示这是升级前留下的老配置。</summary>
     public int? ConfigVersion { get; set; }
@@ -75,15 +82,24 @@ public sealed class AppSettings
     /// <summary>文本模型（用于解释查询）。</summary>
     public string TextModel { get; set; } = "deepseek-v4-flash";
 
-    /// <summary>视觉模型（用于截图识别）。</summary>
-    public string VisionModel { get; set; } = "deepseek-v4-flash-vision-exp";
-
     /// <summary>单次回答的最大 token 数。</summary>
     public int MaxTokens { get; set; } = 400;
 
+    // ===== 回答（用户可调） =====
+
+    /// <summary>回答语言。</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public AnswerLanguage AnswerLanguage { get; set; } = AnswerLanguage.Chinese;
+
+    /// <summary>
+    /// 用户自定义的额外提示词，会追加到系统提示里（例如「优先给编程领域含义」）。
+    /// 留空则只用内置提示词。
+    /// </summary>
+    public string CustomPrompt { get; set; } = "";
+
     // ===== 图片识别 =====
 
-    /// <summary>截图识别方式。</summary>
+    /// <summary>截图识别方式（界面只提供微信 OCR / RapidOCR 两种）。</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public ImageRecognitionMode ImageRecognition { get; set; } = ImageRecognitionMode.WeChatOcr;
 
@@ -94,6 +110,9 @@ public sealed class AppSettings
 
     /// <summary>结果弹窗高度（DIP）。</summary>
     public double PopupHeight { get; set; } = 330;
+
+    /// <summary>结果弹窗正文缩放（百分比，100 = 原大小）；默认 135 = 比 MkDocs 紧凑样式大一号。</summary>
+    public int PopupZoom { get; set; } = 135;
 
     // ===== 启动 =====
 
@@ -151,20 +170,36 @@ public sealed class AppSettings
         if (loaded is null)
             return new AppSettings();
 
-        // ===== 一次性迁移：老配置默认是「系统 OCR」，新版本默认改成「微信 OCR」 =====
-        // 只在配置里没有版本号（升级前的老文件）时执行一次，之后以用户的显式选择为准。
-        if (loaded.ConfigVersion is null)
-        {
-            if (loaded.ImageRecognition == ImageRecognitionMode.SystemOcr
-                && Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wco_data")))
-            {
-                loaded.ImageRecognition = ImageRecognitionMode.WeChatOcr;
-                Serilog.Log.Information("检测到旧版配置：图片识别方式由「系统 OCR」迁移为「微信 OCR」（可在设置中改回）");
-            }
+        var changed = false;
 
-            loaded.ConfigVersion = CurrentConfigVersion;
-            loaded.Save();
+        // 已移除的三种识别方式（系统 OCR / 视觉模型 / 本地优先→视觉模型）统一迁到微信 OCR。
+        // 不再按版本号判断：手改过的 config.json 也能被纠正回来。
+        if (loaded.ImageRecognition is ImageRecognitionMode.SystemOcr
+            or ImageRecognitionMode.VisionModel
+            or ImageRecognitionMode.SystemOcrThenVision)
+        {
+            Serilog.Log.Information("识别方式 {Mode} 已移除，自动改为微信 OCR", loaded.ImageRecognition);
+            loaded.ImageRecognition = ImageRecognitionMode.WeChatOcr;
+            changed = true;
         }
+
+        // 缩放值越界（手改配置）时回落到默认
+        if (loaded.PopupZoom is < 80 or > 200)
+        {
+            loaded.PopupZoom = 135;
+            changed = true;
+        }
+
+        loaded.CustomPrompt ??= "";
+
+        if (loaded.ConfigVersion is null || loaded.ConfigVersion < CurrentConfigVersion)
+        {
+            loaded.ConfigVersion = CurrentConfigVersion;
+            changed = true;
+        }
+
+        if (changed)
+            loaded.Save();
 
         return loaded;
     }

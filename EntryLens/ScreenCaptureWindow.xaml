@@ -31,6 +31,27 @@
                 <TextBlock x:Name="SizeHintText" Foreground="White" FontSize="12"/>
             </Border>
         </Canvas>
+
+        <!-- 顶部操作提示：全透明遮罩下唯一常驻的可视元素，告诉用户"已经进入截图识别阶段"，
+             以及怎么完成、怎么退出。必须 IsHitTestVisible=False，否则会挡住鼠标框选。
+             位置在代码里按「光标所在显示器」居中计算（多屏时跟随光标所在的屏）。 -->
+        <Border x:Name="HintBar" Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#EE14171F" CornerRadius="10" Padding="16,9"
+                IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.35" Color="#000000"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="HintMainText" Text="框选要识别的区域"
+                           Foreground="White" FontSize="14" FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+                <Border Width="1" Height="12" Background="#40FFFFFF" Margin="14,0"
+                        VerticalAlignment="Center"/>
+                <TextBlock x:Name="HintSubText" Text="松开鼠标识别 · 右键 / Esc 取消"
+                           Foreground="#B8FFFFFF" FontSize="13" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>
 

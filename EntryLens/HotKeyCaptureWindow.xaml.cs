@@ -7,6 +7,7 @@ namespace EntryLens;
 
 /// <summary>
 /// 快捷键捕获对话框：用户按下组合键，捕获修饰键 + 主键。
+/// 真正"按键 → 修饰键/主键"的换算在 <see cref="HotKeyCaptureLogic"/> 里，便于自检直接验证。
 /// </summary>
 public partial class HotKeyCaptureWindow : FluentWindow
 {
@@ -22,28 +23,16 @@ public partial class HotKeyCaptureWindow : FluentWindow
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        // 忽略纯修饰键按下
-        if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
-            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        if (!HotKeyCaptureLogic.TryCapture(e.Key, e.SystemKey, Keyboard.Modifiers,
+                out var mods, out var vk))
         {
             return;
         }
 
-        // 计算修饰键
-        uint mods = 0;
-        if (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl)) mods |= 2;
-        if (Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt)) mods |= 1;
-        if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift)) mods |= 4;
-        if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin)) mods |= 8;
-
-        var vk = KeyInterop.VirtualKeyFromKey(e.Key);
-        if (vk <= 0)
-            return;
-
         Modifiers = mods;
-        MainKeyVk = (uint)vk;
+        MainKeyVk = vk;
 
-        PreviewText.Text = HotKeyService.Describe(mods, vk);
+        PreviewText.Text = HotKeyService.Describe(mods, (int)vk);
         e.Handled = true; // 阻止继续传播
     }
 
@@ -63,3 +52,49 @@ public partial class HotKeyCaptureWindow : FluentWindow
     }
 }
 
+/// <summary>
+/// 快捷键捕获逻辑（纯函数，独立出来方便自检直接调用）。
+///
+/// 关键坑：Alt 按下时 WPF 报 <c>e.Key == Key.System</c>，真正的键在 <c>e.SystemKey</c> 里。
+/// 0.9.2 及更早版本没处理这一层，所以 Alt + X 永远捕获不到（表现为"识别不了 Alt"）。
+/// </summary>
+internal static class HotKeyCaptureLogic
+{
+    /// <summary>把一次按键换算成 Win32 修饰键位（Alt=1, Ctrl=2, Shift=4, Win=8）+ 主键 VK。</summary>
+    public static bool TryCapture(
+        Key key, Key systemKey, ModifierKeys keyboardModifiers,
+        out uint modifiers, out uint virtualKey)
+    {
+        modifiers = 0;
+        virtualKey = 0;
+
+        // Alt 组合键：真实键在 SystemKey 里
+        var realKey = key == Key.System ? systemKey : key;
+
+        // 纯修饰键、无效键直接忽略（Alt 单独按下也会以 Key.System + SystemKey=LeftAlt 出现）
+        if (realKey is Key.None or Key.System
+            or Key.LeftCtrl or Key.RightCtrl
+            or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift
+            or Key.LWin or Key.RWin
+            or Key.DeadCharProcessed)
+        {
+            return false;
+        }
+
+        if ((keyboardModifiers & ModifierKeys.Control) != 0) modifiers |= 2;
+
+        // Key.System 事件本身就是 Alt 组合键的特征：即使 Keyboard.Modifiers 没报 Alt 也要补上
+        if ((keyboardModifiers & ModifierKeys.Alt) != 0 || key == Key.System) modifiers |= 1;
+
+        if ((keyboardModifiers & ModifierKeys.Shift) != 0) modifiers |= 4;
+        if ((keyboardModifiers & ModifierKeys.Windows) != 0) modifiers |= 8;
+
+        var vk = KeyInterop.VirtualKeyFromKey(realKey);
+        if (vk <= 0)
+            return false;
+
+        virtualKey = (uint)vk;
+        return true;
+    }
+}

@@ -13,8 +13,12 @@ public sealed class AutoStartService
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "EntryLens";
 
-    /// <summary>旧版本（EntryLens）用的注册表值名，升级时清理掉，避免指向已删除的旧 exe。</summary>
-    private const string LegacyValueName = "EntryLens";
+    /// <summary>旧版本（改名前的 TermQueryTool）用的注册表值名，升级时清理掉，避免指向已删除的旧 exe。</summary>
+    /// <remarks>
+    /// 坑：这里必须写旧名 `TermQueryTool`。0.9.1 改名时曾把它误写成 `EntryLens`（与 ValueName 相同），
+    /// 结果 Apply(true) 先写入、再被"清理旧值"删掉，开机自启永远不生效。
+    /// </remarks>
+    private const string LegacyValueName = "TermQueryTool";
 
     /// <summary>当前真实 exe 路径（单文件发布下也正确）。</summary>
     private static string ExecutablePath =>

@@ -158,8 +158,9 @@ public partial class App : Application
             var settings = provider.GetRequiredService<AppSettings>();
             var ocr = provider.GetRequiredService<OcrEngineRegistry>();
 
-            Log.Information("配置：端点={Endpoint} 文本模型={Text} 视觉模型={Vision}",
-                settings.ApiEndpoint, settings.TextModel, settings.VisionModel);
+            Log.Information("配置：端点={Endpoint} 文本模型={Text} 回答语言={Lang} 自定义提示词={HasPrompt}",
+                settings.ApiEndpoint, settings.TextModel, settings.AnswerLanguage,
+                !string.IsNullOrWhiteSpace(settings.CustomPrompt));
             Log.Information("图片识别方式：{Mode}", settings.ImageRecognition);
             foreach (var status in ocr.All.Select(e => e.StatusText))
                 Log.Information("{OcrStatus}", status);
@@ -252,6 +253,13 @@ public partial class App : Application
             var capture = new ScreenCaptureWindow();
             capture.Show();
             await Task.Delay(500);
+
+            // 顶部提示条：0.9.3 恢复的可视提示，确认它真的可见、位置在光标所在屏顶部
+            Log.Information("UI 自检·截图提示条：可见={Visible} 位置=({L:F0},{T:F0}) 主文案={Main} 副文案={Sub}",
+                capture.HintBar.Visibility, capture.HintBar.Margin.Left, capture.HintBar.Margin.Top,
+                capture.HintMainText.Text, capture.HintSubText.Text);
+            RenderWindowToPng(capture, "uitest-capture-hint.png");
+
             var center = new Point(capture.ActualWidth / 2, capture.ActualHeight / 2);
             var hit = System.Windows.Media.VisualTreeHelper.HitTest(capture, center);
 
@@ -496,13 +504,78 @@ public partial class App : Application
             // 失败提示形态
             popup.ClearAnswer();
             popup.ShowNotice("截图文字识别 · 失败",
-                "当前选择的本地文字识别引擎不可用。\n\n" +
-                "打开「设置 → 图片识别」，下方会写明缺什么（微信 OCR 缺 wco_data 目录、RapidOCR 缺模型文件、系统 OCR 缺中文语言包）。\n\n" +
-                "具体原因：微信 OCR：不可用（缺少目录 D:\\...\\wco_data）");
+                "没有识别到文字。\n\n" +
+                "可能是区域里没有文字、文字太模糊或字号太小。请放大画面后重新框选。");
             await Task.Delay(400);
             RenderWindowToPng(popup, "uitest-popup-notice.png");
 
             popup.Close();
+
+            // ⑦ Alt 组合键注册回归检查（0.9.3 修复"快捷键无法识别 Alt"）
+            try
+            {
+                var hotKey = _provider!.GetRequiredService<HotKeyService>();
+                var altOk = hotKey.TryRegister(1u | 2u, 0x51, out var altErr);   // Ctrl+Alt+Q
+                Log.Information("UI 自检·Alt 组合键注册：{Ok} 描述={Desc} 错误={Err}",
+                    altOk, HotKeyService.Describe(1u | 2u, 0x51), altErr ?? "(无)");
+                hotKey.Unregister();
+
+                // WPF 在 Alt 按下时给出 Key.System + SystemKey，直接调用捕获逻辑验证换算结果
+                var altCapture = HotKeyCaptureLogic.TryCapture(
+                    System.Windows.Input.Key.System, System.Windows.Input.Key.Q,
+                    System.Windows.Input.ModifierKeys.None, out var altMods, out var altVk);
+                var combo = HotKeyCaptureLogic.TryCapture(
+                    System.Windows.Input.Key.F8, System.Windows.Input.Key.None,
+                    System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift,
+                    out var comboMods, out var comboVk);
+                var modifierOnly = HotKeyCaptureLogic.TryCapture(
+                    System.Windows.Input.Key.System, System.Windows.Input.Key.LeftAlt,
+                    System.Windows.Input.ModifierKeys.Alt, out _, out _);
+
+                Log.Information(
+                    "UI 自检·快捷键捕获：Alt+Q={A} → mods={AM} vk=0x{AV:X2}（{ADesc}）；" +
+                    "Ctrl+Shift+F8={C} → mods={CM} vk=0x{CV:X2}（{CDesc}）；纯 Alt 拒绝={M}",
+                    altCapture, altMods, altVk,
+                    DescribeCapture(altCapture, altMods, altVk),
+                    combo, comboMods, comboVk,
+                    DescribeCapture(combo, comboMods, comboVk),
+                    !modifierOnly);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·Alt 组合键注册检查失败");
+            }
+
+            // ⑧ 主窗口 / 设置页外观（验证左上角图标与新版设置项排版）
+            try
+            {
+                var main = _provider!.GetRequiredService<MainWindow>();
+                main.Show();
+                await Task.Delay(600);
+                RenderWindowToPng(main, "uitest-main.png");
+                Log.Information("UI 自检·主窗口：Title={Title} 图标={Icon}", main.Title, main.Icon);
+
+                var settingsWin = _provider!.GetRequiredService<SettingsWindow>();
+                settingsWin.Owner = main;
+                settingsWin.Show();
+                await Task.Delay(600);
+                RenderWindowToPng(settingsWin, "uitest-settings.png");
+
+                // 滚到底再渲一张，确认「回答 / 外观 / 关于」都排得下
+                if (FindScrollViewer(settingsWin) is { } sv)
+                {
+                    sv.ScrollToEnd();
+                    await Task.Delay(400);
+                    RenderWindowToPng(settingsWin, "uitest-settings-bottom.png");
+                }
+
+                settingsWin.Close();
+                main.Hide();
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·主窗口/设置页渲染失败");
+            }
         }
         catch (Exception ex)
         {
@@ -657,6 +730,26 @@ public partial class App : Application
         Log.Information("UI 自检截图：{Path}（{W}x{H}）", path, width, height);
     }
 
+    /// <summary>快捷键捕获结果的可读描述（未捕获时给个占位，避免把 0 当成真实按键）。</summary>
+    private static string DescribeCapture(bool ok, uint modifiers, uint vk)
+        => ok ? HotKeyService.Describe(modifiers, (int)vk) : "(未捕获)";
+
+    /// <summary>视觉树里找第一个 ScrollViewer（UI 自检滚动到页面底部用）。</summary>
+    private static System.Windows.Controls.ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is System.Windows.Controls.ScrollViewer viewer)
+                return viewer;
+
+            if (FindScrollViewer(child) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
     /// <summary>判断渲染结果是不是全透明（空白图）。</summary>
     private static bool IsBlank(System.Windows.Media.Imaging.RenderTargetBitmap bitmap)
     {
@@ -720,7 +813,6 @@ public partial class App : Application
 
         // 取词与识别
         services.AddSingleton<TextCapturePipeline>();
-        services.AddSingleton<ScreenOcrService>();
         services.AddSingleton<WeChatOcrRecognizer>();
         services.AddSingleton<RapidOcrRecognizer>();
         services.AddSingleton<OcrEngineRegistry>();
@@ -741,8 +833,8 @@ public partial class App : Application
             IQueryService chain = new CachedQueryService(
                 deepSeek,
                 sp.GetRequiredService<IMemoryCache>(),
-                // 命名空间用委托：设置页换模型后自动切换到新的缓存空间
-                () => $"ds:{deepSeek.Model}");
+                // 换模型/语言/提示词后自动切到新的缓存空间
+                () => deepSeek.CacheNamespace);
 
             chain = new DictionaryQueryService(sp.GetRequiredService<LocalDictionaryService>(), chain);
 

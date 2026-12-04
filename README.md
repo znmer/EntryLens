@@ -11,11 +11,12 @@
 - **不抢焦点弹窗**：`WS_EX_NOACTIVATE`，不打断原程序；可拖动、右下角缩放、Ctrl+滚轮缩放
 - **嵌套查询栈**：结果里遇到陌生词，直接选中再按快捷键 → 新弹窗叠在上层，旧窗口保留；点弹窗外逐层关闭
 - **Markdown 渲染**：标题/列表/表格/代码块/引用（MdXaml + FlowDocument）
-- **5 种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX）/ 系统 OCR / 视觉模型 / 本地优先+视觉兜底
+- **设置可调**：热键 + 鼠标触发键、API 端点/Key/模型、截图识别引擎、回答语言、自定义提示词、弹窗文字大小、开机自启/托盘启动
+- **两种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX，备选）
 - **流式输出**：先回显原文，再逐字追加答案；本地词典 → LRU 缓存 → 大模型三级查询链
 - **托盘常驻**：全局热键 + 鼠标中键/侧键触发，开机自启；**单实例**（重复启动唤醒已有窗口）
 - **首次运行引导**：没 Key / OCR 引擎不可用时主窗口顶部横幅提示
-- **可诊断**：Serilog 日志、`--selftest`（截图+OCR 自检）、`--uitest`（UI 渲染/定位/复制/诊断导出自检）、取词统计 CSV 导出、**一键导出诊断 zip**（脱敏配置）
+- **可诊断**：Serilog 日志、`--selftest`（截图+OCR 自检）、`--uitest`（UI 渲染/定位/复制/诊断导出自检）、**一键导出诊断 zip**（脱敏配置）
 
 ## 截图
 
@@ -37,7 +38,7 @@
 4. 任意程序选中文字 → 按快捷键（默认 F8，可在主界面修改）
 
 > 微信 OCR 依赖 `wco_data/`（WeChatOCR.exe + mmmojo + 模型）。该目录来自腾讯客户端，
-> **不随仓库分发**，只在本机/内测包中使用；缺失时会自动降级到系统 OCR。
+> **不随仓库分发**，只在本机/内测包中使用；缺失时会自动改用 RapidOCR（如果可用）。
 
 ## 从源码构建
 
@@ -82,10 +83,13 @@ dev.bat                build / run / publish 脚本
   "ApiEndpoint": "https://api.deepseek.com/chat/completions",
   "ApiKey": "（留空则读环境变量 DEEPSEEK_API_KEY）",
   "TextModel": "deepseek-v4-flash",
-  "VisionModel": "deepseek-v4-flash-vision-exp",
+  "MaxTokens": 400,
+  "AnswerLanguage": "Chinese",
+  "CustomPrompt": "",
   "ImageRecognition": "WeChatOcr",
   "HotKeyModifiers": 0,
   "HotKeyVk": 119,
+  "PopupZoom": 135,
   "AutoStart": false,
   "StartMinimized": false
 }
@@ -96,7 +100,7 @@ dev.bat                build / run / publish 脚本
 ## 隐私
 
 - 选中文本 / 截图识别出的文字会发送到配置的 OpenAI 兼容 API（默认 DeepSeek）用于查询；
-- 微信 OCR / RapidOCR / 系统 OCR 均为**本地离线**识别；
+- 微信 OCR / RapidOCR 均为**本地离线**识别，截图不会发给模型；
 - 不采集遥测、不上传日志；日志与配置只写本机 `%LocalAppData%\EntryLens`。
 
 ## 已知限制

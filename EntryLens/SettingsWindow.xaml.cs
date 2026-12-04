@@ -47,34 +47,43 @@ public partial class SettingsWindow : FluentWindow
     {
         EndpointBox.Text = _settings.ApiEndpoint;
 
-        // Key 不直接回填明文：有就用密码框显示等长的点，让用户知道已配置
+        // Key 直接回填到密码框：用户能看到已配置，也能直接改成新的
         var effectiveKey = _settings.EffectiveApiKey;
         if (!string.IsNullOrWhiteSpace(effectiveKey))
         {
             ApiKeyBox.Password = effectiveKey;
         }
 
-        ApiKeyHint.Text = string.IsNullOrWhiteSpace(_settings.ApiKey)
-            ? (string.IsNullOrWhiteSpace(effectiveKey)
-                ? "当前没有可用的 Key。留空会尝试读取环境变量 DEEPSEEK_API_KEY。"
-                : "当前使用的是环境变量 DEEPSEEK_API_KEY。要换成别的 Key 就直接在这里填。")
-            : "当前 Key 保存在 config.json（明文）。换成别的 Key 直接覆盖即可。";
+        ApiKeyHint.Text = string.IsNullOrWhiteSpace(effectiveKey)
+            ? "还没有填写 Key，填写后才能使用 AI 查询。"
+            : "已填写 Key。需要更换时直接输入新的即可。";
 
         TextModelBox.Text = _settings.TextModel;
-        VisionModelBox.Text = _settings.VisionModel;
         MaxTokensBox.Text = _settings.MaxTokens.ToString();
 
-        RecognizeModeBox.SelectedIndex = (int)_settings.ImageRecognition;
+        // 界面只保留两个引擎：微信 OCR（0）/ RapidOCR（1）
+        RecognizeModeBox.SelectedIndex =
+            _settings.ImageRecognition == ImageRecognitionMode.RapidOcr ? 1 : 0;
+
+        LanguageBox.SelectedIndex =
+            _settings.AnswerLanguage == AnswerLanguage.English ? 1 : 0;
+        CustomPromptBox.Text = _settings.CustomPrompt ?? string.Empty;
+
+        // 弹窗文字大小：小 110 / 标准 135 / 大 160
+        ZoomBox.SelectedIndex = _settings.PopupZoom switch
+        {
+            <= 120 => 0,
+            >= 150 => 2,
+            _ => 1,
+        };
 
         AutoStartCheck.IsChecked = _autoStart.IsEnabled();
         StartMinimizedCheck.IsChecked = _settings.StartMinimized;
 
         OcrEngineText.Text = _ocr.DescribeAll();
 
-        PathsText.Text =
-            $"配置：{System.IO.Path.Combine(AppContext.BaseDirectory, "config.json")}\n" +
-            $"日志：{LogService.Directory}\n" +
-            $"词库：{DictionaryBootstrapper.DefaultDirectory}";
+        var version = typeof(SettingsWindow).Assembly.GetName().Version;
+        AboutText.Text = $"EntryLens {version?.ToString(3) ?? "0.9"}\n作者：ZNmer";
 
         _loaded = true;
     }
@@ -95,39 +104,25 @@ public partial class SettingsWindow : FluentWindow
         if (!_loaded)
             return;
 
-        var mode = (ImageRecognitionMode)Math.Max(0, RecognizeModeBox.SelectedIndex);
-        var hasKey = !string.IsNullOrWhiteSpace(ApiKeyBox.Password)
-                     || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY"));
+        var mode = RecognizeModeBox.SelectedIndex == 1
+            ? ImageRecognitionMode.RapidOcr
+            : ImageRecognitionMode.WeChatOcr;
 
-        // 1) 选了某个本地引擎但它运行时条件不满足（缺目录/模型/语言包）→ 提前说清楚
-        var engineId = mode switch
-        {
-            ImageRecognitionMode.WeChatOcr => "wechat",
-            ImageRecognitionMode.RapidOcr => "rapid",
-            ImageRecognitionMode.SystemOcr => "system",
-            _ => null,
-        };
+        var engineId = mode == ImageRecognitionMode.RapidOcr ? "rapid" : "wechat";
+        var engine = _ocr.Find(engineId);
 
-        if (engineId is not null && _ocr.Find(engineId) is { } engine && !engine.IsAvailable)
+        if (engine is { IsAvailable: false })
         {
-            ShowHint($"{engine.StatusText}。当前选它会导致截图识别回退到系统 OCR 或直接失败，建议先修好环境或换一个引擎。",
-                critical: true);
+            var fallback = _ocr.PickAvailable(exceptId: engineId);
+            ShowHint(
+                fallback is null
+                    ? $"{engine.DisplayName} 组件缺失，截图识别会失败。建议重新下载一次完整安装包。"
+                    : $"{engine.DisplayName} 组件缺失，截图时会自动改用 {fallback.DisplayName}。",
+                critical: fallback is null);
             return;
         }
 
-        // 2) 纯视觉模型没有 Key 必然失败；「本地优先 + 视觉兜底」只在本地识别失败时才用 Key，语气放软
-        if (mode == ImageRecognitionMode.VisionModel && !hasKey)
-        {
-            ShowHint("这个模式完全依赖视觉模型，请先填 API Key，否则截图识别一定失败。", critical: true);
-        }
-        else if (mode == ImageRecognitionMode.SystemOcrThenVision && !hasKey)
-        {
-            ShowHint("本地引擎识别不到文字时会转视觉模型，没填 Key 就只剩本地这条路径。", critical: false);
-        }
-        else
-        {
-            TestResultText.Visibility = Visibility.Collapsed;
-        }
+        TestResultText.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>在测试结果那一行显示提示（避免各处重复拼画笔）。</summary>
@@ -209,7 +204,6 @@ public partial class SettingsWindow : FluentWindow
         }
 
         var textModel = TextModelBox.Text.Trim();
-        var visionModel = VisionModelBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(textModel))
         {
             ShowError("文本模型不能为空。");
@@ -226,11 +220,20 @@ public partial class SettingsWindow : FluentWindow
         _settings.ApiEndpoint = endpoint;
         _settings.ApiKey = ApiKeyBox.Password;
         _settings.TextModel = textModel;
-        _settings.VisionModel = string.IsNullOrWhiteSpace(visionModel)
-            ? "deepseek-v4-flash-vision-exp"
-            : visionModel;
         _settings.MaxTokens = maxTokens;
-        _settings.ImageRecognition = (ImageRecognitionMode)Math.Max(0, RecognizeModeBox.SelectedIndex);
+
+        // 弹窗文字大小：小 110 / 标准 135 / 大 160
+        _settings.PopupZoom = ZoomBox.SelectedIndex switch { 0 => 110, 2 => 160, _ => 135 };
+
+        _settings.AnswerLanguage = LanguageBox.SelectedIndex == 1
+            ? AnswerLanguage.English
+            : AnswerLanguage.Chinese;
+        _settings.CustomPrompt = CustomPromptBox.Text.Trim();
+
+        _settings.ImageRecognition = RecognizeModeBox.SelectedIndex == 1
+            ? ImageRecognitionMode.RapidOcr
+            : ImageRecognitionMode.WeChatOcr;
+
         _settings.AutoStart = AutoStartCheck.IsChecked == true;
         _settings.StartMinimized = StartMinimizedCheck.IsChecked == true;
 
@@ -239,13 +242,15 @@ public partial class SettingsWindow : FluentWindow
         // 自启动写注册表
         _autoStart.Apply(_settings.AutoStart);
 
-        // 换 Key/模型后缓存必须失效，否则会命中旧模型的答案
+        // 换 Key/模型/提示词后缓存必须失效，否则会命中旧答案
         if (_cache is MemoryCache mc)
             mc.Compact(1.0);
 
-        Log.Information("设置已保存：端点={Endpoint} 文本模型={Text} 视觉模型={Vision} 识别方式={Mode} 自启动={Auto}",
-            _settings.ApiEndpoint, _settings.TextModel, _settings.VisionModel,
-            _settings.ImageRecognition, _settings.AutoStart);
+        Log.Information(
+            "设置已保存：端点={Endpoint} 文本模型={Text} 识别方式={Mode} 语言={Lang} 自定义提示词={HasPrompt} 弹窗缩放={Zoom} 自启动={Auto}",
+            _settings.ApiEndpoint, _settings.TextModel, _settings.ImageRecognition,
+            _settings.AnswerLanguage, !string.IsNullOrEmpty(_settings.CustomPrompt),
+            _settings.PopupZoom, _settings.AutoStart);
 
         DialogResult = true;
         Close();

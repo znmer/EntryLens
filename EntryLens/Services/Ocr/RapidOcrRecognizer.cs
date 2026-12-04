@@ -38,22 +38,16 @@ public sealed class RapidOcrRecognizer : ITextRecognizer, IDisposable
         get
         {
             if (IsAvailable)
-                return "RapidOCR：可用（PaddleOCR ONNX 本地推理，开源可分发）";
+                return "RapidOCR：可用（本地识别，备选引擎）";
 
-            var missing = new List<string>();
-            if (!File.Exists(DetPath)) missing.Add("检测模型");
-            if (!File.Exists(ClsPath)) missing.Add("方向分类模型");
-            if (!File.Exists(RecPath)) missing.Add("中文识别模型");
-            if (!File.Exists(KeysPath)) missing.Add("中文字典");
-
-            return $"RapidOCR：不可用（缺少 {string.Join("、", missing)}，应位于 {Path.Combine(AppContext.BaseDirectory, "models")}）";
+            return "RapidOCR：组件缺失";
         }
     }
 
     public async Task<OcrOutcome> RecognizeAsync(BitmapSource bitmap, CancellationToken ct = default)
     {
         if (!IsAvailable)
-            return new OcrOutcome(null, OcrFailureReason.NoEngine, "RapidOCR 模型文件不完整");
+            return new OcrOutcome(null, OcrFailureReason.NoEngine, "RapidOCR 组件缺失");
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -61,7 +55,7 @@ public sealed class RapidOcrRecognizer : ITextRecognizer, IDisposable
             // OCR 全程 CPU 密集（含 PNG 编码 + 模型加载），一律放线程池，避免卡 UI
             return await Task.Run(() =>
             {
-                var png = ScreenOcrService.ToPngBytes(bitmap);
+                var png = OcrImageUtil.ToPngBytes(bitmap);
                 if (png.Length == 0)
                     return new OcrOutcome(null, OcrFailureReason.CaptureFailed, "图片编码结果为空");
 

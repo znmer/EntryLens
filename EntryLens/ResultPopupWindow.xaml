@@ -115,7 +115,7 @@
                     CornerRadius="6" Padding="10,7" Margin="12,0,12,6">
                 <TextBlock x:Name="QualityHintText" TextWrapping="Wrap" FontSize="12"
                            Foreground="#8A5A00"
-                           Text="识别结果可能是乱码（深色主题或小字号容易这样）。答案不对的话，请放大后重新框选，或在「设置」里把图片识别改成视觉模型。"/>
+                           Text="识别结果可能有误（小字或深色背景容易这样）。如果答案不对，请放大后重新框选。"/>
             </Border>
 
             <!-- ===== 回答区：Markdown 渲染（流式追加，去抖重排） ===== -->

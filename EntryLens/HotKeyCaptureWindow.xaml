@@ -24,7 +24,8 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Text="请按下新的快捷键组合" FontSize="13"
+            <TextBlock Grid.Row="0" Text="请按下新的快捷键组合（支持 Ctrl / Alt / Shift / Win）"
+                       FontSize="13" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
             <Border Grid.Row="1" Background="{DynamicResource ControlFillColorSecondaryBrush}"

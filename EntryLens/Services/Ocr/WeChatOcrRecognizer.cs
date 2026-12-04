@@ -43,19 +43,16 @@ public sealed class WeChatOcrRecognizer : ITextRecognizer, IDisposable
         get
         {
             if (IsAvailable)
-                return "微信 OCR：可用（与微信「截图识字」同款引擎，离线、免安装微信）";
+                return "微信 OCR：可用（本地识别，中文最准）";
 
-            if (!Directory.Exists(DataDirectory))
-                return $"微信 OCR：不可用（缺少目录 {DataDirectory}）";
-
-            return "微信 OCR：不可用（wco_data 不完整，缺少 WeChatOCR.exe 或模型文件）";
+            return "微信 OCR：组件缺失";
         }
     }
 
     public async Task<OcrOutcome> RecognizeAsync(BitmapSource bitmap, CancellationToken ct = default)
     {
         if (!IsAvailable)
-            return new OcrOutcome(null, OcrFailureReason.NoEngine, "微信 OCR 运行时目录不完整");
+            return new OcrOutcome(null, OcrFailureReason.NoEngine, "微信 OCR 组件缺失");
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -70,7 +67,7 @@ public sealed class WeChatOcrRecognizer : ITextRecognizer, IDisposable
                 try
                 {
                     var engine = EnsureEngine();
-                    var png = ScreenOcrService.ToPngBytes(bitmap);
+                    var png = OcrImageUtil.ToPngBytes(bitmap);
                     if (png.Length == 0)
                     {
                         completion.TrySetException(new InvalidOperationException("图片编码结果为空"));
@@ -97,8 +94,7 @@ public sealed class WeChatOcrRecognizer : ITextRecognizer, IDisposable
             {
                 Log.Warning("微信 OCR {Sec} 秒内未返回结果", TaskTimeout.TotalSeconds);
                 return new OcrOutcome(null, OcrFailureReason.EngineError,
-                    $"微信 OCR 在 {TaskTimeout.TotalSeconds:F0} 秒内没有返回结果，" +
-                    "引擎可能被杀毒软件拦截，可到「设置」改用系统 OCR 或 RapidOCR。");
+                    "微信 OCR 这次没有返回结果");
             }
 
             var text = ExtractText(result);
