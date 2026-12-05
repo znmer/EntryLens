@@ -72,7 +72,7 @@ public partial class App : Application
         var isDiagnosticRun = e.Args.Any(a =>
             a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)
             || a.Equals("--uitest", StringComparison.OrdinalIgnoreCase)
-            || a.Equals("--perftest", StringComparison.OrdinalIgnoreCase));
+            || a.StartsWith("--perftest", StringComparison.OrdinalIgnoreCase));
 
         if (!isDiagnosticRun)
         {
@@ -123,10 +123,16 @@ public partial class App : Application
         }
 
         // 性能自检：模拟流式回答，量重排与 UI 线程停顿（定位「按快捷键后卡顿」）。
-        // 用法：EntryLens.exe --perftest
-        if (e.Args.Any(a => a.Equals("--perftest", StringComparison.OrdinalIgnoreCase)))
+        // 用法：EntryLens.exe --perftest      一段样例回答（约 730 字）
+        //       EntryLens.exe --perftest=3    样例重复 3 倍（约 2200 字，模拟长回答）
+        if (e.Args.FirstOrDefault(a => a.StartsWith("--perftest", StringComparison.OrdinalIgnoreCase)) is { } perfArg)
         {
-            RunPerfTest();
+            var mult = 1;
+            var eq = perfArg.IndexOf('=');
+            if (eq > 0 && int.TryParse(perfArg[(eq + 1)..], out var parsed) && parsed is > 0 and <= 20)
+                mult = parsed;
+
+            RunPerfTest(mult);
             return;
         }
 
@@ -157,6 +163,9 @@ public partial class App : Application
 
         // 预建连：后台先把到 API 的 TCP/TLS 握好，用户第一次划词少等一截
         _ = _provider.GetRequiredService<DeepSeekQueryService>().WarmUpAsync();
+
+        // UI 停顿监测：卡顿是可查的证据，不靠感觉。日志里出现「界面线程停顿 XXXms（阶段：…）」就能定位
+        UiLagMonitor.Start(Dispatcher);
 
         // 弹窗预热：第一次弹窗要付 XAML 解析 + 分层窗口创建 + MdXaml 首次排版（实测约 570ms，
         // 全在 UI 线程上），放到启动后的空闲时段离屏做掉，免得用户第一次按快捷键时卡一下。
@@ -566,6 +575,31 @@ public partial class App : Application
 
             popup.Close();
 
+            // ⑦ 点击弹窗外部应自动关闭（0.11.3 把 WH_MOUSE_LL 挪到独立线程，这里做回归）
+            try
+            {
+                var awayStack = _provider!.GetRequiredService<ResultPopupStack>();
+                var away = awayStack.Create("点击外部关闭检查");
+                away.SetSource("点击弹窗外应自动关闭");
+                awayStack.Show(away, 640, 420);
+                await Task.Delay(400);
+
+                // 点屏幕左上角的空白桌面（远离弹窗与主窗口）
+                SendMouseMove(12, 12);
+                await Task.Delay(90);
+                SendMouseButton(down: true);
+                await Task.Delay(60);
+                SendMouseButton(down: false);
+                await Task.Delay(450);
+
+                Log.Information("UI 自检·点击外部关闭：{Result}（钩子线程独立于 UI）",
+                    away.IsClosed ? "生效" : "未生效");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·点击外部关闭检查失败");
+            }
+
             // ⑦ Alt 组合键注册回归检查（0.9.3 修复"快捷键无法识别 Alt"）
             try
             {
@@ -805,7 +839,7 @@ public partial class App : Application
     /// 用来定位「按快捷键后短时间卡顿」，不依赖人工看屏。
     /// 用法：EntryLens.exe --perftest
     /// </summary>
-    private async void RunPerfTest()
+    private async void RunPerfTest(int sampleMultiplier = 1)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
@@ -814,7 +848,7 @@ public partial class App : Application
             LogStartupDiagnostics();
 
             var stack = _provider!.GetRequiredService<ResultPopupStack>();
-            var sample = PerfSampleAnswer();
+            var sample = string.Concat(Enumerable.Repeat(PerfSampleAnswer(), sampleMultiplier));
             var chunks = PerfSplitChunks(sample, 18).ToList();
 
             // 先跑一次预热，模拟"启动后空闲时已经热过"的真实状态
@@ -826,6 +860,7 @@ public partial class App : Application
                 ResultPopupWindow.ResetPerfCounters();
                 var stall = new UiStallMonitor(Dispatcher);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
+                var cpuBefore = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
 
                 var popup = stack.Create("perftest");
                 var createMs = clock.Elapsed.TotalMilliseconds;
@@ -840,6 +875,9 @@ public partial class App : Application
                     await Task.Delay(25);
                 }
 
+                var cpuDuringStream = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore;
+                var streamWall = clock.Elapsed.TotalMilliseconds - showMs - createMs;
+
                 await Task.Delay(600);
                 popup.FinishAnswer();
                 stall.Stop();
@@ -852,6 +890,13 @@ public partial class App : Application
                     round, createMs, showMs, chunks.Count, sample.Length,
                     ResultPopupWindow.PerfRenderCount, ResultPopupWindow.PerfRenderMsTotal,
                     ResultPopupWindow.PerfRenderMsMax, stall.MaxLateness, stall.StallCount, totalMs);
+
+                Log.Information("性能自检·第 {Round} 轮·每次重排耗时(ms)：{Series}",
+                    round, string.Join(", ", ResultPopupWindow.PerfRenderMs.Select(v => v.ToString("F0"))));
+
+                Log.Information("性能自检·第 {Round} 轮·流式期间 CPU={Cpu:F0}ms / 墙钟={Wall:F0}ms（CPU 占比 {Ratio:P0}）",
+                    round, cpuDuringStream.TotalMilliseconds, streamWall,
+                    streamWall > 0 ? cpuDuringStream.TotalMilliseconds / streamWall : 0);
 
                 popup.Close();
                 await Task.Delay(400);
@@ -1308,6 +1353,8 @@ public partial class App : Application
 
         // 触发与常驻
         services.AddSingleton<HotKeyService>();
+        // 全局鼠标钩子：独立线程，供「鼠标触发」与「点击外部关闭」共用
+        services.AddSingleton<GlobalMouseHookService>();
         services.AddSingleton<MouseTriggerService>();
         services.AddSingleton<TrayService>();
         services.AddSingleton<AutoStartService>();
@@ -1343,6 +1390,9 @@ public partial class App : Application
         try
         {
             _provider?.GetService<CaptureCoordinator>()?.Cancel();
+
+            // 鼠标钩子跑在独立线程上，必须显式停：否则线程里的消息循环会让进程退不干净
+            _provider?.GetService<GlobalMouseHookService>()?.Stop();
         }
         catch
         {

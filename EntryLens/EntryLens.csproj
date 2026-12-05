@@ -6,7 +6,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <!-- MouseKeyHook 的 MouseButtons 来自 WinForms；WPF+WinForms 混用是官方支持的标准做法 -->
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
@@ -18,7 +17,7 @@
     <Company>ZNmer</Company>
     <Copyright>© 2026 ZNmer</Copyright>
     <Description>EntryLens — a hotkey-driven AI lookup lens for any word, term, error or code snippet.</Description>
-    <Version>0.11.2</Version>
+    <Version>0.11.3</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <RepositoryUrl>https://github.com/ZNmer</RepositoryUrl>
@@ -45,7 +44,6 @@
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.183">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="MouseKeyHook" Version="5.7.1" />
     <PackageReference Include="NHotkey.Wpf" Version="4.0.0" />
     <!-- Markdown → FlowDocument 渲染（WPF 专用，MIT；项目书选型里就是它） -->
     <PackageReference Include="MdXaml" Version="1.27.0" />

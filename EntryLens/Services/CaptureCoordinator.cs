@@ -85,6 +85,7 @@ public sealed class CaptureCoordinator
         // 锚点取"触发那一刻"的光标位置（物理像素），后面 OCR 期间鼠标再动也不会把弹窗带偏
         _anchor = GetCursorScreenPosition();
 
+        UiLagMonitor.Stage = "取词";
         Log.Information("—— 收到取词请求 ——");
         Log.Debug("弹窗锚点（触发时）：({X},{Y})", _anchor.Value.X, _anchor.Value.Y);
 
@@ -126,6 +127,7 @@ public sealed class CaptureCoordinator
                     SetStatus("未取到选区，进入截图识别…");
                     Log.Information("未取到选区，进入截图框选");
 
+                    UiLagMonitor.Stage = "截图识别";
                     var ocr = await CaptureScreenshotOcrAsync(ct);
 
                     if (ocr is null)
@@ -267,12 +269,15 @@ public sealed class CaptureCoordinator
         ResultPopupWindow popup;
         if (existingPopup is null || existingPopup.IsClosed)
         {
+            UiLagMonitor.Stage = "创建弹窗";
             popup = _popups.Create(text);
             popup.RetryRequested += retryText => _ = RunWithTextAsync(retryText, popup);
             popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
 
             var anchor = _anchor ?? GetCursorScreenPosition();
+            UiLagMonitor.Stage = "弹窗显示";
             _popups.Show(popup, anchor.X, anchor.Y);
+            UiLagMonitor.Stage = "等待首字";
         }
         else
         {
@@ -300,6 +305,7 @@ public sealed class CaptureCoordinator
                 Log.Information("首字延迟 {Ms}ms", firstTokenMs);
             }
 
+            UiLagMonitor.Stage = "流式渲染";
             answer.Append(chunk);
             popup.AppendAnswer(chunk);
         }
@@ -308,6 +314,7 @@ public sealed class CaptureCoordinator
             popup.FinishAnswer();
 
         sw.Stop();
+        UiLagMonitor.Stage = "空闲";
         SetStatus("回答完成");
         Log.Information("查询完成：总 {Total}ms 首字 {First}ms",
             sw.ElapsedMilliseconds, firstTokenMs ?? 0);

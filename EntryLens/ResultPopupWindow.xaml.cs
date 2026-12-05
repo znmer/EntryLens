@@ -31,15 +31,11 @@ public partial class ResultPopupWindow : Window
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
 
-    // 全局鼠标钩子：点击窗口外时关闭
-    private const int WH_MOUSE_LL = 14;
-    private const uint WM_LBUTTONDOWN = 0x0201;
-
-    private delegate nint LowLevelMouseProc(int nCode, nint wParam, nint lParam);
-
+    // 全局鼠标钩子（点击窗口外关闭）走 GlobalMouseHookService 的**独立线程**，
+    // 绝不能在本窗口的 UI 线程上装 WH_MOUSE_LL：低级钩子回调由安装线程同步执行，
+    // UI 忙一次（流式重排）全系统的鼠标就卡一次。
     private nint _hwnd;
-    private nint _clickHook;
-    private LowLevelMouseProc? _clickProc;
+    private bool _clickAwayHooked;
 
     // 拖动状态
     private bool _dragging;
@@ -58,6 +54,7 @@ public partial class ResultPopupWindow : Window
     private readonly AppSettings _settings;
     private readonly MarkdownThemeApplier _themes;
     private readonly MarkdownTheme _theme;
+    private readonly GlobalMouseHookService _mouseHook;
 
     /// <summary>所属弹窗栈（嵌套查询用）；单测/独立使用时为 null。</summary>
     public ResultPopupStack? Manager { get; set; }
@@ -68,11 +65,12 @@ public partial class ResultPopupWindow : Window
     /// <summary>用户在弹窗里改完识别文本后要求重查。</summary>
     public event Action<string>? RetryRequested;
 
-    public ResultPopupWindow(AppSettings settings, MarkdownThemeApplier themes)
+    public ResultPopupWindow(AppSettings settings, MarkdownThemeApplier themes, GlobalMouseHookService mouseHook)
     {
         _settings = settings;
         _themes = themes;
         _theme = themes.CurrentTheme;
+        _mouseHook = mouseHook;
 
         InitializeComponent();
 
@@ -268,24 +266,25 @@ public partial class ResultPopupWindow : Window
 
     /// <summary>
     /// 点击弹窗矩形外任意位置时自动关闭。
+    /// 钩子本体跑在独立线程上，这里只订阅事件；回调里再切回 UI 线程做关闭。
     /// </summary>
     private void InstallClickAwayHook()
     {
-        if (_clickHook != 0 || !_settings.ClickOutsideToClose)
+        if (_clickAwayHooked || !_settings.ClickOutsideToClose)
             return;
 
-        _clickProc = ClickHookProc;
-        _clickHook = SetWindowsHookEx(WH_MOUSE_LL, _clickProc, GetModuleHandle(null), 0);
+        _mouseHook.ButtonDown += OnGlobalButtonDown;
+        _clickAwayHooked = true;
+        _mouseHook.Start();
     }
 
     private void UninstallClickAwayHook()
     {
-        if (_clickHook != 0)
-        {
-            UnhookWindowsHookEx(_clickHook);
-            _clickHook = 0;
-        }
-        _clickProc = null;
+        if (!_clickAwayHooked)
+            return;
+
+        _mouseHook.ButtonDown -= OnGlobalButtonDown;
+        _clickAwayHooked = false;
     }
 
     /// <summary>弹窗栈用：安装/卸下"点外部关闭"钩子（只有最上层才装）。</summary>
@@ -297,35 +296,33 @@ public partial class ResultPopupWindow : Window
             UninstallClickAwayHook();
     }
 
-    private nint ClickHookProc(int nCode, nint wParam, nint lParam)
+    /// <summary>鼠标钩子线程回调：只判坐标，立刻返回；关闭动作切回 UI 线程。</summary>
+    private void OnGlobalButtonDown(GlobalMouseButton button, int x, int y)
     {
-        if (nCode >= 0 && (uint)wParam == WM_LBUTTONDOWN)
-        {
-            var data = Marshal.PtrToStructure<POINT2>(lParam);
-            // 弹窗矩形（物理像素）
-            GetWindowRect(_hwnd, out var rect);
-            var inside = data.X >= rect.left && data.X <= rect.right
-                         && data.Y >= rect.top && data.Y <= rect.bottom;
+        if (!_clickAwayHooked || button != GlobalMouseButton.Left || _hwnd == 0)
+            return;
 
-            if (!inside)
+        // 弹窗矩形（物理像素）
+        if (!GetWindowRect(_hwnd, out var rect))
+            return;
+
+        var inside = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+        if (inside)
+            return;
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (Manager is not null)
             {
-                // 在 UI 线程处理，避免跨线程操作窗口
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (Manager is not null)
-                    {
-                        // 交给弹窗栈：只关闭最上层，实现"点几次关几层"
-                        Manager.HandleOutsideClick(this);
-                    }
-                    else
-                    {
-                        UninstallClickAwayHook();
-                        Hide();
-                    }
-                }));
+                // 交给弹窗栈：只关闭最上层，实现"点几次关几层"
+                Manager.HandleOutsideClick(this);
             }
-        }
-        return CallNextHookEx(0, nCode, wParam, lParam);
+            else
+            {
+                UninstallClickAwayHook();
+                Hide();
+            }
+        }));
     }
 
     #endregion
@@ -541,12 +538,12 @@ public partial class ResultPopupWindow : Window
 
     #region 内容
 
-    /// <summary>先回显原文，再流式追加答案。</summary>
+    /// <summary>先把原文回显，再追加流式答案。</summary>
     public void SetSource(string text) => SourceText.Text = text;
 
     /// <summary>
-    /// 追加一段流式答案（原始 Markdown）。渲染去抖：120ms 内的多次追加合并成一次重排，
-    /// 避免每个 token 都重建 FlowDocument 造成闪烁和 CPU 抖动。
+    /// 追加一段流式答案（原始 Markdown）。渲染去抖：把多次追加合并成一次整篇重排，
+    /// 避免每个 token 都重建 FlowDocument。间隔按"上次重排实际耗时"自适应（见 AdjustRenderInterval）。
     /// </summary>
     public void AppendAnswer(string chunk)
     {
@@ -558,16 +555,45 @@ public partial class ResultPopupWindow : Window
         AnswerViewer.Visibility = Visibility.Visible;
 
         _renderTimer ??= new DispatcherTimer(
-            TimeSpan.FromMilliseconds(120),
+            TimeSpan.FromMilliseconds(DefaultRenderIntervalMs),
             DispatcherPriority.Background,
             (_, _) => RenderAnswer(),
             Dispatcher);
 
-        // 不要每次 Append 都 Stop/Start：那样只要 token 间隔小于 120ms，计时器会被一直往后推，
+        // 不要每次 Append 都 Stop/Start：那样只要 token 间隔小于计时器间隔，计时器会被一直往后推，
         // 整个流式过程一次都不重排（表现为打字机效果消失、答案在结束时整块蹦出来）。
-        // 这里只保证"计时器在跑"，让它按 120ms 的节奏走。
+        // 这里只保证"计时器在跑"，让它按固定节奏走。
         if (!_renderTimer.IsEnabled)
             _renderTimer.Start();
+    }
+
+    private const double DefaultRenderIntervalMs = 120;
+    private const double MinRenderIntervalMs = 120;
+    private const double MaxRenderIntervalMs = 450;
+
+    /// <summary>上次整篇重排占 UI 线程的毫秒数（含布局），用来算下次的间隔。</summary>
+    private double _lastRenderMs = 20;
+
+    /// <summary>上次渲染时的字符数，收尾时用来判断有没有"没渲染到的尾巴"。</summary>
+    private int _renderedLength;
+
+    /// <summary>
+    /// 重排间隔自适应：单次重排把 UI 线程占住的时间，直接决定用户感觉到的顿挫。
+    /// 目标是把渲染占用控制在 1/5 以内（5 × 上次耗时），并夹在 120~450ms：
+    /// 轻量文档维持 120ms 的顺滑打字机效果；长文档/慢机器自动降频，避免"一段一段卡"。
+    /// </summary>
+    private void AdjustRenderInterval()
+    {
+        if (_renderTimer is null)
+            return;
+
+        var target = Math.Clamp(_lastRenderMs * 5, MinRenderIntervalMs, MaxRenderIntervalMs);
+        var current = _renderTimer.Interval.TotalMilliseconds;
+        if (Math.Abs(current - target) < 25)
+            return;
+
+        _renderTimer.Interval = TimeSpan.FromMilliseconds(target);
+        Log.Debug("渲染节流：间隔 {Old:F0} → {New:F0}ms（上次重排 {Cost:F0}ms）", current, target, _lastRenderMs);
     }
 
     private void RenderAnswer()
@@ -576,11 +602,14 @@ public partial class ResultPopupWindow : Window
 
         // 渲染耗时要能量出来：流式回答每 120ms 重排一次，单次过重就会让整个 UI 线程发卡
         PerfRenderCount++;
+        UiLagMonitor.Stage = "流式渲染";
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
         try
         {
             AnswerViewer.Markdown = _answer.ToString();
+            var setMs = sw.Elapsed.TotalMilliseconds;
+
             if (AnswerViewer.Document is { } doc)
             {
                 doc.PagePadding = new Thickness(0);
@@ -588,7 +617,20 @@ public partial class ResultPopupWindow : Window
                 _themes.ApplyToDocument(doc, _theme);
             }
 
+            var themeMs = sw.Elapsed.TotalMilliseconds - setMs;
+
+            // 先手动走一次布局，再滚到底：这样滚动的范围是最终排版结果（否则会差最后一行）
+            AnswerViewer.UpdateLayout();
+            var layoutMs = sw.Elapsed.TotalMilliseconds - setMs - themeMs;
+
             ScrollAnswerToEnd();
+
+            var scrollMs = sw.Elapsed.TotalMilliseconds - setMs - themeMs - layoutMs;
+
+            _renderedLength = _answer.Length;
+            PerfRenderDetail.Add((setMs, themeMs, scrollMs, layoutMs, _answer.Length));
+            Log.Debug("渲染分段：字符={Len} Markdown={Set:F0}ms 主题={Theme:F0}ms 布局={Layout:F0}ms 滚动={Scroll:F0}ms",
+                _answer.Length, setMs, themeMs, layoutMs, scrollMs);
         }
         catch (Exception ex)
         {
@@ -602,6 +644,10 @@ public partial class ResultPopupWindow : Window
         {
             PerfRenderMsTotal += sw.Elapsed.TotalMilliseconds;
             PerfRenderMsMax = Math.Max(PerfRenderMsMax, sw.Elapsed.TotalMilliseconds);
+            PerfRenderMs.Add(sw.Elapsed.TotalMilliseconds);
+
+            _lastRenderMs = sw.Elapsed.TotalMilliseconds;
+            AdjustRenderInterval();
         }
     }
 
@@ -609,12 +655,16 @@ public partial class ResultPopupWindow : Window
     internal static long PerfRenderCount;
     internal static double PerfRenderMsTotal;
     internal static double PerfRenderMsMax;
+    internal static readonly List<double> PerfRenderMs = new();
+    internal static readonly List<(double Set, double Theme, double Scroll, double Layout, int Len)> PerfRenderDetail = new();
 
     internal static void ResetPerfCounters()
     {
         PerfRenderCount = 0;
         PerfRenderMsTotal = 0;
         PerfRenderMsMax = 0;
+        PerfRenderMs.Clear();
+        PerfRenderDetail.Clear();
     }
 
     /// <summary>
@@ -624,7 +674,15 @@ public partial class ResultPopupWindow : Window
     public void FinishAnswer()
     {
         if (_answer.Length > 0)
+        {
+            // 流式期间最后一次追加可能还没轮到渲染（计时器 120~400ms 才跑一次），
+            // 结束时补一次，否则尾巴会缺一段、要等下次操作才显示出来。
+            if (_renderedLength != _answer.Length)
+                RenderAnswer();
+
+            _renderTimer?.Stop();
             return;
+        }
 
         LoadingText.Visibility = Visibility.Collapsed;
         AnswerViewer.Visibility = Visibility.Collapsed;
@@ -635,6 +693,7 @@ public partial class ResultPopupWindow : Window
     public void ClearAnswer()
     {
         _answer.Clear();
+        _renderedLength = 0;
         _renderTimer?.Stop();
 
         AnswerViewer.Markdown = string.Empty;
@@ -806,30 +865,10 @@ public partial class ResultPopupWindow : Window
     #region P/Invoke
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct POINT2
-    {
-        public int X;
-        public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct RECT2
     {
         public int left, top, right, bottom;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern nint SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, nint hMod, uint dwThreadId);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool UnhookWindowsHookEx(nint hhk);
-
-    [DllImport("user32.dll")]
-    private static extern nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint GetModuleHandle(string? lpModuleName);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
