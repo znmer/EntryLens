@@ -76,6 +76,18 @@ dev.bat                build / run / publish 脚本
 > 源码仓库**不提交 exe**（94MB 单文件构建产物）——发布包走 GitHub Releases 或群文件，
 > 构建产物目录 `publish/`、`dist/` 已在 `.gitignore` 中排除。
 
+## 文档
+
+| 文件 | 内容 |
+|---|---|
+| [docs/EntryLens-交接文档.md](docs/EntryLens-交接文档.md) | **现状/构建发布/代码地图/排障/待办**（接手先看这个） |
+| [CHANGELOG.md](CHANGELOG.md) | 版本更新记录 |
+| [docs/术语查询工具-项目书.md](docs/术语查询工具-项目书.md) | 产品定位、技术选型、设计决策与逐轮改动记录 |
+| [docs/术语查询工具-客户端取词框架.md](docs/术语查询工具-客户端取词框架.md) | 取词三级链、剪贴板取词、SendInput 细节 |
+| [docs/术语查询工具-上线准备清单.md](docs/术语查询工具-上线准备清单.md) | 发内测当天逐项验收清单 |
+| [docs/术语查询工具-上线差距对比.md](docs/术语查询工具-上线差距对比.md) | 与 STranslate 的差距与优先级 |
+| [NOTICE.md](NOTICE.md) | 第三方组件与许可 |
+
 ## 配置（`config.json`，exe 同目录）
 
 ```json
