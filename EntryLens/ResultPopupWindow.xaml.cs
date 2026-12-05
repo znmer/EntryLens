@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -53,7 +54,8 @@ public partial class ResultPopupWindow : Window
 
     private readonly AppSettings _settings;
     private readonly MarkdownThemeApplier _themes;
-    private readonly MarkdownTheme _theme;
+    private MarkdownTheme _theme;
+    private ResourceDictionary? _palette;
     private readonly GlobalMouseHookService _mouseHook;
 
     /// <summary>所属弹窗栈（嵌套查询用）；单测/独立使用时为 null。</summary>
@@ -61,6 +63,9 @@ public partial class ResultPopupWindow : Window
 
     /// <summary>窗口是否已被关闭（关闭后流式追加要停止）。</summary>
     public bool IsClosed { get; private set; }
+
+    /// <summary>本实例是否由备用槽复用而来（只用于日志/自检判断有没有真的省掉建窗）。</summary>
+    internal bool IsReused { get; private set; }
 
     /// <summary>用户在弹窗里改完识别文本后要求重查。</summary>
     public event Action<string>? RetryRequested;
@@ -75,7 +80,8 @@ public partial class ResultPopupWindow : Window
         InitializeComponent();
 
         // 主题画刷（顶栏、原文框、边框、按钮）先并进窗口资源，XAML 里的 DynamicResource 会立刻换色
-        Resources.MergedDictionaries.Add(_theme.CreatePopupPalette());
+        _palette = _theme.CreatePopupPalette();
+        Resources.MergedDictionaries.Add(_palette);
 
         // Markdown 排版：以 MdXaml Compact 为基底，再叠主题的字体/颜色
         AnswerViewer.MarkdownStyle = _themes.GetDocumentStyle(_theme);
@@ -137,13 +143,88 @@ public partial class ResultPopupWindow : Window
         {
             try
             {
-                Close();
+                // 不 Close：留一个已经建好 HWND / 分层窗口 / DWM 的实例给第一次查询复用，
+                // 否则第一次 Show 还要再付 75~150ms。
+                Hide();
+                IsClosed = true;
             }
             catch
             {
-                // 预热窗口关不掉也无所谓
+                // 预热窗口藏不起来也无所谓
             }
         }
+    }
+
+    /// <summary>
+    /// 复用前重置：把上一次查询留下的内容、主题、尺寸、缩放、编辑态全部还原。
+    /// 只重置「会跨查询残留」的东西，窗口本身（HWND、样式位、分层属性）保持不动。
+    /// </summary>
+    internal void ResetForReuse(string sourceText)
+    {
+        IsClosed = false;
+        IsReused = true;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Opacity = 1;
+
+        if (_editMode)
+            ExitEditMode();
+
+        // 复用实例上还挂着上一次查询注册的「重查」回调（闭包捕获的是旧弹窗），
+        // 不清掉就会一次点击触发多次查询。
+        RetryRequested = null;
+
+        RefreshThemeIfNeeded();
+
+        Width = Math.Clamp(_settings.PopupWidth, MinWidth, 900);
+        Height = Math.Clamp(_settings.PopupHeight, MinHeight, 800);
+        AnswerViewer.Zoom = Math.Clamp(_settings.PopupZoom, 80, 200);
+
+        SetSource(sourceText);
+        ClearAnswer();
+        AnswerScroll?.ScrollToTop();
+    }
+
+    /// <summary>
+    /// 用户在设置里换了排版主题 / 深浅色时补一次：换掉弹窗配色资源，并重建 Markdown 样式。
+    /// 复用窗口不会重新执行构造函数，不补这一步就会沿用上一次的主题。
+    /// </summary>
+    private void RefreshThemeIfNeeded()
+    {
+        var theme = _themes.CurrentTheme;
+        if (theme.Id == _theme.Id && theme.IsDark == _theme.IsDark)
+            return;
+
+        _theme = theme;
+
+        if (_palette is not null)
+            Resources.MergedDictionaries.Remove(_palette);
+
+        _palette = theme.CreatePopupPalette();
+        Resources.MergedDictionaries.Add(_palette);
+
+        AnswerViewer.MarkdownStyle = _themes.GetDocumentStyle(theme);
+    }
+
+    /// <summary>
+    /// 栈里只剩这一层时不销毁窗口，改成隐藏留用。
+    /// 与 <see cref="ResultPopupStack.CanPool"/> 是同一套判断：还有下一层压着时照常关闭。
+    /// </summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (Manager is { } manager && manager.CanPool(this))
+        {
+            e.Cancel = true;
+
+            UninstallClickAwayHook();
+            _renderTimer?.Stop();
+            IsClosed = true;
+
+            Hide();
+            manager.PoolForReuse(this);
+            return;
+        }
+
+        base.OnClosing(e);
     }
 
     #region 显示 / 定位
@@ -607,6 +688,12 @@ public partial class ResultPopupWindow : Window
 
         try
         {
+            // 先记住读者当前看到的位置：重排会重建文档并把滚动条复位到顶部，
+            // 我们要把它还原。不自动跟到底部——回答变长时停在用户看的地方，
+            // 默认就是开头，可以顺着往下读。
+            var scroll = AnswerScroll;
+            var keepOffset = scroll?.VerticalOffset ?? 0;
+
             AnswerViewer.Markdown = _answer.ToString();
             var setMs = sw.Elapsed.TotalMilliseconds;
 
@@ -619,11 +706,12 @@ public partial class ResultPopupWindow : Window
 
             var themeMs = sw.Elapsed.TotalMilliseconds - setMs;
 
-            // 先手动走一次布局，再滚到底：这样滚动的范围是最终排版结果（否则会差最后一行）
+            // 先手动走一次布局，再还原阅读位置：这样滚动范围是最终排版结果（否则会差最后一行）
             AnswerViewer.UpdateLayout();
             var layoutMs = sw.Elapsed.TotalMilliseconds - setMs - themeMs;
 
-            ScrollAnswerToEnd();
+            if (scroll is not null && keepOffset > 0)
+                scroll.ScrollToVerticalOffset(keepOffset);
 
             var scrollMs = sw.Elapsed.TotalMilliseconds - setMs - themeMs - layoutMs;
 
@@ -695,6 +783,12 @@ public partial class ResultPopupWindow : Window
         _answer.Clear();
         _renderedLength = 0;
         _renderTimer?.Stop();
+
+        // 新回答重新从最快节奏开始：上一次回答若是长文档，节流会停在 450ms，
+        // 不清掉的话这一条的开头就会显得一顿一顿的。
+        _lastRenderMs = 20;
+        if (_renderTimer is not null)
+            _renderTimer.Interval = TimeSpan.FromMilliseconds(DefaultRenderIntervalMs);
 
         AnswerViewer.Markdown = string.Empty;
         AnswerViewer.Visibility = Visibility.Visible;
@@ -823,10 +917,15 @@ public partial class ResultPopupWindow : Window
 
     #region 滚动
 
-    private void ScrollAnswerToEnd()
+    /// <summary>答案区的滚动条（懒查找；Markdown 视图重建后控件实例不变）。</summary>
+    private ScrollViewer? AnswerScroll
+        => _answerScroll ??= FindDescendant<ScrollViewer>(AnswerViewer);
+
+    /// <summary>自检用：当前阅读位置与可滚动高度（验证「不自动跟到底部」）。</summary>
+    internal (double Offset, double ScrollableHeight) AnswerScrollState()
     {
-        _answerScroll ??= FindDescendant<ScrollViewer>(AnswerViewer);
-        _answerScroll?.ScrollToEnd();
+        var scroll = AnswerScroll;
+        return scroll is null ? (0, 0) : (scroll.VerticalOffset, scroll.ScrollableHeight);
     }
 
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject

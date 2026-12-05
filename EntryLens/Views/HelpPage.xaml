@@ -39,7 +39,7 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="按快捷键（默认 F8）" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock Text="按快捷键" Style="{StaticResource SettingTitle}"/>
                             <TextBlock Text="也可以按鼠标侧键。没选中文字时会进入截图框选，拖一个框把文字圈住。"
                                        Style="{StaticResource SettingDescription}"/>
                         </StackPanel>
@@ -57,7 +57,7 @@
                         </Border>
                         <StackPanel Grid.Column="1">
                             <TextBlock Text="鼠标旁边弹出答案" Style="{StaticResource SettingTitle}"/>
-                            <TextBlock Text="窗口不抢焦点，你正在打字的程序不会被打断。点窗口外任意处就会关闭。"
+                            <TextBlock Text="不打断你正在打字的程序；点窗口外任意处即可关闭。"
                                        Style="{StaticResource SettingDescription}"/>
                         </StackPanel>
                     </Grid>
@@ -88,17 +88,17 @@
                     <StackPanel Margin="0,0,0,16">
                         <TextBlock Text="按了快捷键没反应" Style="{StaticResource SettingTitle}"/>
                         <TextBlock Style="{StaticResource SettingDescription}"
-                                   Text="多半是热键被别的程序占了。到「热键」页换一个组合键试试；也确认软件还在托盘里运行。"/>
+                                   Text="多半被别的程序占了：到「热键」页换个组合键；也确认程序还在托盘里。"/>
                     </StackPanel>
                     <StackPanel Margin="0,0,0,16">
                         <TextBlock Text="明明选了词，却进了截图框选" Style="{StaticResource SettingTitle}"/>
                         <TextBlock Style="{StaticResource SettingDescription}"
-                                   Text="少数程序（管理员权限窗口、游戏、部分自绘界面）不允许程序读取选区，只能走截图识别。可以先框选一次，之后就能正常回看。"/>
+                                   Text="少数程序（管理员权限窗口、游戏）读不到选区，只能走截图。"/>
                     </StackPanel>
                     <StackPanel Margin="0,0,0,16">
                         <TextBlock Text="截图后识别不出字" Style="{StaticResource SettingTitle}"/>
                         <TextBlock Style="{StaticResource SettingDescription}"
-                                   Text="框大一点、把文字完整圈住；太小或太模糊都不行。也确认「模型」页顶部没有提示识别引擎组件缺失。"/>
+                                   Text="框大一点、把文字完整圈住；太小或太模糊都不行。也确认「模型」页底部的识别引擎没有提示组件缺失。"/>
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Text="回答报错或一直空白" Style="{StaticResource SettingTitle}"/>

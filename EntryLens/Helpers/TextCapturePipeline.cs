@@ -70,7 +70,9 @@ public sealed class TextCapturePipeline
             if (string.IsNullOrWhiteSpace(uiaText))
             {
                 await Task.Delay(120, ct);
-                uiaText = await _uia.TryGetSelectedTextAsync(uiaBudget, ct);
+                // 第二次顺带扫整个前台窗口：焦点落到工具栏 / iframe 外层时焦点链会断，
+                // 但窗口里的选区还在，从上往下找有非空选区的 TextPattern 元素能救回来。
+                uiaText = await _uia.TryGetSelectedTextAsync(uiaBudget, ct, scanWindowOnMiss: true);
                 Log.Debug("L1 UIA（重试）：{Result}（{Ms}ms）",
                     string.IsNullOrWhiteSpace(uiaText) ? "未命中" : $"命中 {uiaText.Length} 字",
                     sw.ElapsedMilliseconds);

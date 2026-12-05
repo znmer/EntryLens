@@ -94,6 +94,25 @@
                 </StackPanel>
             </Border>
 
+            <!-- ===== 截图识别 ===== -->
+            <TextBlock Text="截图识别" Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="识别引擎" Style="{StaticResource SettingTitle}"/>
+                        <ComboBox Grid.Column="1" x:Name="OcrBox" Width="150" Margin="16,0,0,0"
+                                  VerticalAlignment="Center" SelectionChanged="Ocr_Changed"/>
+                    </Grid>
+
+                    <TextBlock x:Name="OcrHint" Margin="16,0,16,14"
+                               Style="{StaticResource SettingDescription}"/>
+                </StackPanel>
+            </Border>
+
         </StackPanel>
     </ScrollViewer>
 </UserControl>

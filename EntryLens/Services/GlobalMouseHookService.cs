@@ -13,6 +13,19 @@ public enum GlobalMouseButton
 }
 
 /// <summary>
+/// 需要被钩子「吃掉」的按键位标志（不传给目标程序）。
+/// 与 <c>MouseTriggerButtons</c> 的位值一致，便于直接换算。
+/// </summary>
+[Flags]
+public enum MouseSwallowMask
+{
+    None = 0,
+    Middle = 1,
+    XButton1 = 2,
+    XButton2 = 4,
+}
+
+/// <summary>
 /// 全局鼠标钩子（WH_MOUSE_LL），**跑在自己的线程上**。
 ///
 /// 为什么要独立线程：低级鼠标钩子的回调是由「安装它的那个线程」执行的，
@@ -27,8 +40,14 @@ public sealed class GlobalMouseHookService : IDisposable
 {
     private const int WH_MOUSE_LL = 14;
     private const int WM_LBUTTONDOWN = 0x0201;
+    private const int WM_LBUTTONUP = 0x0202;
+    private const int WM_LBUTTONDBLCLK = 0x0203;
     private const int WM_MBUTTONDOWN = 0x0207;
+    private const int WM_MBUTTONUP = 0x0208;
+    private const int WM_MBUTTONDBLCLK = 0x0209;
     private const int WM_XBUTTONDOWN = 0x020B;
+    private const int WM_XBUTTONUP = 0x020C;
+    private const int WM_XBUTTONDBLCLK = 0x020D;
     private const uint WM_QUIT = 0x0012;
 
     private readonly object _gate = new();
@@ -37,12 +56,30 @@ public sealed class GlobalMouseHookService : IDisposable
     private nint _hook;
     private LowLevelMouseProc? _proc;
     private volatile bool _stopping;
+    private int _swallowMask;   // MouseSwallowMask，用 Volatile 读写（钩子线程读）
 
     /// <summary>
     /// 鼠标按下（钩子线程上同步触发，必须立刻返回；要碰窗口请自己切回 UI 线程）。
     /// 参数为屏幕物理像素坐标。
     /// </summary>
     public event Action<GlobalMouseButton, int, int>? ButtonDown;
+
+    /// <summary>
+    /// 这些键的按下/抬起/双击都不再传给目标程序（返回 1 直接丢弃）。
+    /// 用于「鼠标触发取词」：目标程序收不到这次点击，选区和焦点就不会被清掉。
+    /// 注意这是真正意义上的拦截——中键的自动滚动/粘贴、侧键的前进后退会一并失效。
+    /// </summary>
+    public MouseSwallowMask SwallowMask
+    {
+        get => (MouseSwallowMask)Volatile.Read(ref _swallowMask);
+        set => Volatile.Write(ref _swallowMask, (int)value);
+    }
+
+    /// <summary>
+    /// 返回 true 时暂停拦截（把按键原样还给目标程序）。在钩子线程上调用，必须极快且不抛异常。
+    /// 只影响「吞键」，不影响 <see cref="ButtonDown"/> 事件分发。
+    /// </summary>
+    public Func<bool>? SwallowSuspended { get; set; }
 
     public bool IsRunning => _hook != 0;
 
@@ -146,33 +183,93 @@ public sealed class GlobalMouseHookService : IDisposable
     private nint HookProc(int nCode, nint wParam, nint lParam)
     {
         // 回调在钩子线程上同步执行：只解析、只抛事件，绝不做窗口操作或 IO
-        if (nCode >= 0 && ButtonDown is { } handler)
-        {
-            var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
-            var button = (uint)wParam switch
-            {
-                WM_LBUTTONDOWN => GlobalMouseButton.Left,
-                WM_MBUTTONDOWN => GlobalMouseButton.Middle,
-                WM_XBUTTONDOWN => ((info.mouseData >> 16) & 0xFFFF) == 1
-                    ? GlobalMouseButton.XButton1
-                    : GlobalMouseButton.XButton2,
-                _ => (GlobalMouseButton?)null,
-            };
+        if (nCode < 0)
+            return CallNextHookEx(0, nCode, wParam, lParam);
 
-            if (button is { } b)
+        var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+        if (!TryParse((uint)wParam, info.mouseData, out var button, out var isDown))
+            return CallNextHookEx(0, nCode, wParam, lParam);
+
+        // ① 只通知「按下」（订阅方自己做过防抖与线程切换）
+        if (isDown && ButtonDown is { } handler)
+        {
+            try
             {
-                try
-                {
-                    handler(b, info.pt.X, info.pt.Y);
-                }
-                catch (Exception ex)
-                {
-                    Log.Debug(ex, "鼠标钩子回调异常（已忽略）");
-                }
+                handler(button, info.pt.X, info.pt.Y);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "鼠标钩子回调异常（已忽略）");
             }
         }
 
+        // ② 需要拦截的键：按下/抬起/双击全部吞掉。
+        //    只吞 DOWN 会留下一个孤立的 UP，Chromium 这类状态机偶尔会因此出错。
+        if (ShouldSwallow(button))
+            return 1;
+
         return CallNextHookEx(0, nCode, wParam, lParam);
+    }
+
+    /// <summary>该键是否在拦截名单里（且当前没有被挂起）。</summary>
+    private bool ShouldSwallow(GlobalMouseButton button)
+    {
+        var wanted = button switch
+        {
+            GlobalMouseButton.Middle => MouseSwallowMask.Middle,
+            GlobalMouseButton.XButton1 => MouseSwallowMask.XButton1,
+            GlobalMouseButton.XButton2 => MouseSwallowMask.XButton2,
+            _ => MouseSwallowMask.None,
+        };
+
+        if (wanted == MouseSwallowMask.None || (SwallowMask & wanted) == 0)
+            return false;
+
+        // 挂起（全屏游戏/演示）时把按键完整还给目标程序
+        try
+        {
+            return SwallowSuspended?.Invoke() != true;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>把鼠标消息拆成「哪个键 + 是按下还是抬起」，不认识的返回 false。</summary>
+    private static bool TryParse(uint message, uint mouseData, out GlobalMouseButton button, out bool isDown)
+    {
+        button = GlobalMouseButton.Left;
+        isDown = false;
+
+        switch (message)
+        {
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONUP:
+            case WM_LBUTTONDBLCLK:
+                button = GlobalMouseButton.Left;
+                break;
+
+            case WM_MBUTTONDOWN:
+            case WM_MBUTTONUP:
+            case WM_MBUTTONDBLCLK:
+                button = GlobalMouseButton.Middle;
+                break;
+
+            case WM_XBUTTONDOWN:
+            case WM_XBUTTONUP:
+            case WM_XBUTTONDBLCLK:
+                button = ((mouseData >> 16) & 0xFFFF) == 1
+                    ? GlobalMouseButton.XButton1
+                    : GlobalMouseButton.XButton2;
+                break;
+
+            default:
+                return false;
+        }
+
+        isDown = message is WM_LBUTTONDOWN or WM_MBUTTONDOWN or WM_XBUTTONDOWN;
+        return true;
     }
 
     public void Dispose() => Stop();

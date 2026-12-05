@@ -28,6 +28,7 @@ public partial class MainWindow : FluentWindow
     private readonly AppSettings _settings;
     private readonly HotKeyService _hotKey;
     private readonly MouseTriggerService _mouseTrigger;
+    private readonly FullScreenGuard _fullScreen;
     private readonly TrayService _tray;
     private readonly CaptureCoordinator _coordinator;
     private readonly IServiceProvider _services;
@@ -38,6 +39,9 @@ public partial class MainWindow : FluentWindow
     /// <summary>热键注册失败的原因，等热键页创建时回填。</summary>
     private string? _hotKeyError;
 
+    /// <summary>当前已成功注册的组合。全屏进出等无关变化不用把它推倒重来。</summary>
+    private (uint Modifiers, int Vk)? _appliedHotKey;
+
     private bool _uiReady;
     private bool _exiting;
     private bool _trayTipShown;
@@ -46,6 +50,7 @@ public partial class MainWindow : FluentWindow
         AppSettings settings,
         HotKeyService hotKey,
         MouseTriggerService mouseTrigger,
+        FullScreenGuard fullScreen,
         TrayService tray,
         CaptureCoordinator coordinator,
         IServiceProvider services)
@@ -53,6 +58,7 @@ public partial class MainWindow : FluentWindow
         _settings = settings;
         _hotKey = hotKey;
         _mouseTrigger = mouseTrigger;
+        _fullScreen = fullScreen;
         _tray = tray;
         _coordinator = coordinator;
         _services = services;
@@ -99,6 +105,11 @@ public partial class MainWindow : FluentWindow
             ApplyHotKey();
             ApplyMouseTrigger();
             InstallShowHook();
+
+            // 全屏守门：每 1.5s 看一眼前台是不是全屏，进出时重新决定热键要不要注册
+            _fullScreen.PauseEnabled = _settings.PauseInFullScreen;
+            _fullScreen.Changed += OnFullScreenChanged;
+            _fullScreen.Start();
         };
     }
 
@@ -178,7 +189,7 @@ public partial class MainWindow : FluentWindow
                 break;
             case HotkeyPage h:
                 h.SettingsChanged += ApplyAll;
-                h.SetHotKeyState(_hotKeyError);
+                h.SetHotKeyState(_hotKeyError, _fullScreen.ShouldSuspend);
                 break;
         }
 
@@ -214,9 +225,21 @@ public partial class MainWindow : FluentWindow
         if (!_uiReady)
             return;
 
+        _fullScreen.PauseEnabled = _settings.PauseInFullScreen;
+
         ApplyTheme();
         ApplyHotKey();
         ApplyMouseTrigger();
+        UpdateStatus();
+    }
+
+    /// <summary>进出全屏：只在热键的注册状态需要变，鼠标侧由钩子在拦截前读缓存值处理。</summary>
+    private void OnFullScreenChanged()
+    {
+        if (!_uiReady)
+            return;
+
+        ApplyHotKey();
         UpdateStatus();
     }
 
@@ -254,13 +277,39 @@ public partial class MainWindow : FluentWindow
 
     private void ApplyHotKey()
     {
+        // 全屏暂停：干脆不注册，让这个组合键完整地留给全屏程序
+        // （只「收到后忽略」是不够的——RegisterHotKey 注册期间系统会把按键从目标程序手里截走）
+        if (_fullScreen.ShouldSuspend)
+        {
+            _hotKey.Unregister();
+            _hotKeyError = null;
+            _appliedHotKey = null;
+
+            if (_pageCache.TryGetValue("hotkey", out var cachedPage) && cachedPage is HotkeyPage suspendedPage)
+                suspendedPage.SetHotKeyState(null, suspended: true);
+
+            UpdateStatus();
+            return;
+        }
+
+        var desired = (_settings.HotKeyModifiers, (int)_settings.HotKeyVk);
+
+        // 已经是这个组合且上次注册成功：不必注销再注册（中间那段空窗会让按键漏给目标程序）
+        if (_hotKeyError == null && _appliedHotKey == desired)
+        {
+            UpdateStatus();
+            return;
+        }
+
         if (_hotKey.TryRegister(_settings.HotKeyModifiers, (int)_settings.HotKeyVk, out var error))
         {
             _hotKeyError = null;
+            _appliedHotKey = desired;
         }
         else
         {
             _hotKeyError = $"热键 {_settings.HotKeyDescription} 注册失败";
+            _appliedHotKey = null;
             Log.Warning("热键注册失败：{Error}", error);
         }
 
@@ -285,6 +334,12 @@ public partial class MainWindow : FluentWindow
     {
         if (!_uiReady)
             return;
+
+        if (_fullScreen.ShouldSuspend)
+        {
+            StatusText.Text = "全屏中 · 快捷键已暂停";
+            return;
+        }
 
         var parts = new List<string>();
 

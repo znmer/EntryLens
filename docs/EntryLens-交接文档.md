@@ -70,8 +70,8 @@ EntryLens/
   MainWindow.xaml(.cs)       一体化外壳：左标签栏 + 右侧页面切换；主题/热键/鼠标钩子在这里应用
   Views/                     六个内容页（Transient，由 MainWindow 缓存复用）
     GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序目录
-    PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭开关、Markdown 主题与预览
-    ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词（失焦保存）
+    PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭、流式输出、Markdown 主题与预览
+    ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词、截图识别引擎（失焦保存）
     HotkeyPage.*             热键：键盘组合键、鼠标触发
     HistoryPage.*            历史：列表 + 搜索 + Markdown 详情 + 重查/复制/删除/清空
     HelpPage.*               帮助：四步上手、常见问题、关于
@@ -84,7 +84,7 @@ EntryLens/
       MarkdownThemeCatalog.cs 扫描 %APPDATA%\Typora\themes 与 themes\，按修改时间缓存
       MarkdownThemeApplier.cs 生成 FlowDocument 样式 + 按 Tag 后处理（Heading*/CodeSpan/Blockquote/CodeBlock）
       MarkdownTheme.cs        主题模型 + 弹窗外壳配色
-    ResultPopupStack.cs      弹窗栈：级联叠层、逐层关闭、最上层选区续查
+    ResultPopupStack.cs      弹窗栈：级联叠层、逐层关闭、最上层选区续查；最后一层关闭时隐藏留用（实例复用）
     CaptureCoordinator.cs    取词→(截图 OCR)→查询→弹窗 的编排；嵌套查询 + 历史写入
     HistoryService.cs        查询历史（SQLite，%LocalAppData%\EntryLens\history.db，保留 500 条）
     ImageTextService.cs      截图 → 选定 OCR 引擎（不可用自动换另一个）
@@ -100,7 +100,7 @@ EntryLens/
     LogService.cs            Serilog 初始化
   Helpers/
     TextCapturePipeline.cs   L1 UIA → L2 剪贴板，两级失败交给截图
-    UiaTextReader.cs         UIA TextPattern 读选区（含 Chromium 懒加载重试配合）
+    UiaTextReader.cs         UIA TextPattern 读选区：先焦点链，失败后扫前台窗口（Chromium 懒加载重试配合）
     ClipboardHelper.cs       模拟 Ctrl+C + 序列号判定 + 忽略标记；等修饰键松开/重试
     ClipboardWriter.cs       后台纯 Win32 写剪贴板（复制回答用）
     ...
@@ -120,7 +120,7 @@ dev.bat                      build / run / publish 快捷脚本
    - 排查取词问题先看日志：`取词开始：前台进程=xxx(pid)`、`L1 UIA：命中/未命中`、`L2 剪贴板：...`。
    - Chromium/Electron 的 UIA 提供器懒加载，所以 L1 失败会隔 120ms 再查一次。
    - 模拟 Ctrl+C 前会等 Ctrl/Alt/Shift/Win 物理松开（热键回调时用户常还按着）。
-2. **弹窗栈**：每次查询新建 `ResultPopupWindow` 叠加（级联偏移 28/30 DIP），只有最上层装"点外部关闭"全局鼠标钩子；点一次关一层；每层 ✕ 只关自己。
+2. **弹窗栈**：每次查询新建 `ResultPopupWindow` 叠加（级联偏移 28/30 DIP），只有最上层装"点外部关闭"全局鼠标钩子；点一次关一层；每层 ✕ 只关自己。栈里只剩最后一层时关闭改为 `Hide()` 留用（`OfferSpare/PoolForReuse/ResetForReuse`），下次查询直接复用，省掉建窗 75~150ms；`CloseAll()` 期间用 `_suppressPooling` 保证真的关掉。
 3. **不抢焦点弹窗**：`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` + `SW_SHOWNOACTIVATE`；点外部用 `WH_MOUSE_LL` 判定。编辑原文时会临时去掉 `NOACTIVATE` 以拿键盘。
 4. **截图框选窗**：`AllowsTransparency=True` + 背景 `#01000000`（alpha=1，肉眼不可见但能命中鼠标；alpha=0 会整窗穿透）。顶部提示条 `IsHitTestVisible=False`，按光标所在显示器居中。
 5. **识别引擎**：只剩微信 OCR（默认）/ RapidOCR。系统 OCR、视觉模型已在 0.9.3 移除；`ImageRecognitionMode` 旧枚举值只为兼容老配置，`AppSettings.Load()` 会统一迁移到 `WeChatOcr`。
@@ -146,8 +146,9 @@ dev.bat                      build / run / publish 快捷脚本
 | `CustomPrompt` | "" | 追加到系统提示词 |
 | `ImageRecognition` | `WeChatOcr` | `WeChatOcr` / `RapidOcr` |
 | `PopupWidth` / `PopupHeight` | 460 / 330 | 弹窗尺寸（拖右下角自动记忆） |
-| `PopupZoom` | 135 | 弹窗正文缩放百分比（小110/标准135/大160） |
+| `PopupZoom` | 110 | 弹窗正文缩放百分比（小95/标准110/大130/特大155） |
 | `ClickOutsideToClose` | true | 点查询页外面是否自动关闭（false 时只能点 ✕） |
+| `StreamOutput` | true | 回答边生成边显示；false = 生成完一次性显示 |
 | `MarkdownTheme` | "" | Markdown 主题 id（Typora css 文件名）；空 = 内置默认，跟随深浅色 |
 | `Theme` | `System` | 界面主题：`System` / `Light` / `Dark` |
 | `NavWidth` | 232 | 主界面左侧标签栏宽度（拖分割条后记忆，180~420，越界回落 232） |

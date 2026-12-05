@@ -85,6 +85,7 @@ public sealed class DeepSeekQueryService : IQueryService
     {
         var endpoint = _settings.ApiEndpoint;
         var model = _settings.TextModel;
+        var stream = _settings.StreamOutput;
 
         var body = new
         {
@@ -94,7 +95,7 @@ public sealed class DeepSeekQueryService : IQueryService
                 new { role = "system", content = BuildSystemPrompt() },
                 new { role = "user", content = BuildPrompt(text) },
             },
-            stream = true,
+            stream,
             max_tokens = _settings.MaxTokens,
             // 关思考模式：划词查询是「解释/提取」类格式型任务，官方建议关闭，
             // 直接出 content、跳过 reasoning_content，大幅降低首字延迟与 token。
@@ -104,7 +105,7 @@ public sealed class DeepSeekQueryService : IQueryService
         Log.Information("提问：模型={Model} 文本长度={Len} 预览={Preview}",
             model, text.Length, Preview(text));
 
-        using var request = BuildRequest(endpoint, RequireKey(), body);
+        using var request = BuildRequest(endpoint, RequireKey(), body, stream);
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 
         if (!response.IsSuccessStatusCode)
@@ -114,8 +115,18 @@ public sealed class DeepSeekQueryService : IQueryService
             throw new HttpRequestException(DescribeFailure((int)response.StatusCode, bodyText));
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var reader = new StreamReader(stream);
+        // 非流式：一次拿到整段回答，作为单段交给上层（界面渲染一次，没有打字机效果）
+        if (!stream)
+        {
+            var json = await response.Content.ReadAsStringAsync(ct);
+            var whole = ExtractMessage(json);
+            if (!string.IsNullOrEmpty(whole))
+                yield return whole;
+            yield break;
+        }
+
+        await using var streamBody = await response.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(streamBody);
 
         while (!reader.EndOfStream)
         {
@@ -183,14 +194,17 @@ public sealed class DeepSeekQueryService : IQueryService
         }
     }
 
-    private static HttpRequestMessage BuildRequest(string endpoint, string apiKey, object body)
+    private static HttpRequestMessage BuildRequest(string endpoint, string apiKey, object body, bool stream)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+
+        if (stream)
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+
         return request;
     }
 
@@ -242,9 +256,30 @@ public sealed class DeepSeekQueryService : IQueryService
     private static string BuildPrompt(string text)
         => $"请解释以下内容：\n\n{text}";
 
-    private static string? ExtractDelta(string json)
+    /// <summary>非流式响应：一次取出完整回答（choices[0].message.content）。</summary>
+    private static string? ExtractMessage(string json)
     {
         try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var choices = doc.RootElement.GetProperty("choices");
+            if (choices.GetArrayLength() == 0)
+                return null;
+
+            var message = choices[0].GetProperty("message");
+            if (message.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
+                return content.GetString();
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ExtractDelta(string json)
+    {        try
         {
             using var doc = JsonDocument.Parse(json);
             var choices = doc.RootElement.GetProperty("choices");

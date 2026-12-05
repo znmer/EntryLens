@@ -78,6 +78,13 @@ public sealed class AppSettings
     /// </summary>
     public int MouseTriggerButtons { get; set; } = 2;
 
+    /// <summary>
+    /// 前台处于全屏（独占全屏游戏、全屏视频、演示模式）时暂停所有触发：
+    /// 键盘热键临时注销（按键完整还给全屏程序），鼠标触发键既不拦截也不取词。
+    /// 默认关闭——全屏浏览器（F11）看网页时也想要取词的人不少，需要的人自己开。
+    /// </summary>
+    public bool PauseInFullScreen { get; set; } = false;
+
     // ===== 接口 =====
 
     /// <summary>聊天补全端点（OpenAI 兼容）。</summary>
@@ -121,11 +128,20 @@ public sealed class AppSettings
     /// <summary>结果弹窗高度（DIP）。</summary>
     public double PopupHeight { get; set; } = 330;
 
-    /// <summary>结果弹窗正文缩放（百分比，100 = 原大小）；默认 135 = 比 MkDocs 紧凑样式大一号。</summary>
-    public int PopupZoom { get; set; } = 135;
+    /// <summary>
+    /// 结果弹窗正文缩放（百分比，100 = 原大小）。110 = 新「标准」——
+    /// 旧版默认 135 实际观感偏大，重做挡位后把原来那档「小」提成了标准。
+    /// </summary>
+    public int PopupZoom { get; set; } = 110;
 
     /// <summary>点击弹窗外面任意位置时自动关闭（关掉后只能用右上角 ✕ 关）。</summary>
     public bool ClickOutsideToClose { get; set; } = true;
+
+    /// <summary>
+    /// 边生成边显示（流式）。关掉后等整段回答生成完再一次性显示，
+    /// 适合不喜欢文字跳动、或想一次看完整段的人。
+    /// </summary>
+    public bool StreamOutput { get; set; } = true;
 
     /// <summary>查询页的 Markdown 风格：空字符串 = 内置默认（跟随界面深浅色），否则是主题 id。</summary>
     public string MarkdownTheme { get; set; } = "";
@@ -214,7 +230,15 @@ public sealed class AppSettings
         // 缩放值越界（手改配置）时回落到默认
         if (loaded.PopupZoom is < 80 or > 200)
         {
-            loaded.PopupZoom = 135;
+            loaded.PopupZoom = 110;
+            changed = true;
+        }
+
+        // 旧版默认 135 在新挡位里偏大：只搬「从没动过」的那批（正好等于旧默认值），
+        // 用户明确选过的大字号（160 等）原样保留。
+        if (loaded.PopupZoom == 135)
+        {
+            loaded.PopupZoom = 110;
             changed = true;
         }
 

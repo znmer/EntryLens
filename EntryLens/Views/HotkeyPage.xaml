@@ -64,8 +64,30 @@
                             <CheckBox x:Name="XButton2Check" Content="侧键（前进）"
                                       Checked="MouseButtons_Changed" Unchecked="MouseButtons_Changed"/>
                         </StackPanel>
+                        <TextBlock Style="{StaticResource SettingDescription}" Margin="0,10,0,0"
+                                   TextWrapping="Wrap"
+                                   Text="这些键原有的功能会失效：中键滚动与粘贴、侧键前进后退。"/>
                     </StackPanel>
                 </StackPanel>
+            </Border>
+
+            <!-- ===== 触发行为 ===== -->
+            <TextBlock Text="触发行为" Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <Grid Margin="16,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Text="全屏时暂停使用快捷键" Style="{StaticResource SettingTitle}"/>
+                        <TextBlock Style="{StaticResource SettingDescription}" TextWrapping="Wrap"
+                                   Text="全屏时快捷键暂时失效，按键交还给该程序。常用 F11 浏览网页就不必开。"/>
+                    </StackPanel>
+                    <ui:ToggleSwitch Grid.Column="1" x:Name="PauseFullScreenSwitch"
+                                     VerticalAlignment="Top" Margin="16,2,0,0"
+                                     Checked="PauseFullScreen_Changed" Unchecked="PauseFullScreen_Changed"/>
+                </Grid>
             </Border>
 
             <TextBlock x:Name="HintText" Style="{StaticResource SettingDescription}"

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Windows.Threading;
 using Serilog;
 using EntryLens.Helpers;
 using EntryLens.Services.Ocr;
@@ -269,6 +270,8 @@ public sealed class CaptureCoordinator
         ResultPopupWindow popup;
         if (existingPopup is null || existingPopup.IsClosed)
         {
+            var createSw = Stopwatch.StartNew();
+
             UiLagMonitor.Stage = "创建弹窗";
             popup = _popups.Create(text);
             popup.RetryRequested += retryText => _ = RunWithTextAsync(retryText, popup);
@@ -278,6 +281,10 @@ public sealed class CaptureCoordinator
             UiLagMonitor.Stage = "弹窗显示";
             _popups.Show(popup, anchor.X, anchor.Y);
             UiLagMonitor.Stage = "等待首字";
+
+            // 复用实例应当接近 0ms；出现「新建窗口」说明备用槽空了（嵌套查询或首次复用前）
+            Log.Information("弹窗显示：{Kind}，建窗+定位+显示 {Ms}ms",
+                popup.IsReused ? "复用实例" : "新建窗口", createSw.ElapsedMilliseconds);
         }
         else
         {
@@ -290,25 +297,52 @@ public sealed class CaptureCoordinator
         long? firstTokenMs = null;
         var answer = new StringBuilder();
 
-        await foreach (var chunk in _query.QueryStreamAsync(text, ct))
+        // 分段/重排计数：判断「有没有流式感」就看这两个数——分段少 = 网络侧一次给完，
+        // 重排少 = 渲染节流把中间态全并掉了。日志里带上才不用猜。
+        var chunks = 0;
+        long? lastChunkMs = null;
+        var renderBase = ResultPopupWindow.PerfRenderCount;
+        var dispatcher = popup.Dispatcher;
+
+        // **在后台线程上收流**，只把「追加一段」丢回 UI 线程。
+        // 为什么必须这样：SSE 一次回答能到 400 个分段，每个分段都是一次 await 续接。
+        // 如果在 UI 线程上 await，这 400 次续接会挤满 Dispatcher 队列（实测每次查询卡 0.3~1.7 秒，
+        // 分两次共 2 秒），低优先级的渲染计时器根本抢不到执行机会——
+        // 结果就是「分段 400、重排 2」，答案近乎整块蹦出，看起来完全没有流式效果。
+        await Task.Run(async () =>
         {
-            if (popup.IsClosed)
+            await foreach (var chunk in _query.QueryStreamAsync(text, ct))
             {
-                Log.Information("弹窗已关闭，停止流式渲染");
-                break;
-            }
+                if (popup.IsClosed)
+                {
+                    Log.Information("弹窗已关闭，停止流式渲染");
+                    break;
+                }
 
-            if (firstTokenMs is null)
-            {
-                firstTokenMs = sw.ElapsedMilliseconds;
-                SetStatus("正在生成回答…");
-                Log.Information("首字延迟 {Ms}ms", firstTokenMs);
-            }
+                chunks++;
+                var atMs = sw.ElapsedMilliseconds;
 
-            UiLagMonitor.Stage = "流式渲染";
-            answer.Append(chunk);
-            popup.AppendAnswer(chunk);
-        }
+                if (firstTokenMs is null)
+                {
+                    firstTokenMs = atMs;
+                    Log.Information("首字延迟 {Ms}ms", atMs);
+                    _ = dispatcher.BeginInvoke(DispatcherPriority.Background,
+                        new Action(() => SetStatus("正在生成回答…")));
+                }
+
+                lastChunkMs = atMs;
+                answer.Append(chunk);
+
+                // 一次追加只是 StringBuilder.Append + 启计时器，成本可忽略；
+                // 用 Background 优先级，避免把输入/渲染顶掉。
+                UiLagMonitor.Stage = "流式渲染";
+                _ = dispatcher.BeginInvoke(DispatcherPriority.Background,
+                    new Action(() => popup.AppendAnswer(chunk)));
+            }
+        });
+
+        // 队列里可能还有没跑完的追加：先让它们落到 _answer 上，再收尾
+        await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
 
         if (!popup.IsClosed)
             popup.FinishAnswer();
@@ -316,8 +350,9 @@ public sealed class CaptureCoordinator
         sw.Stop();
         UiLagMonitor.Stage = "空闲";
         SetStatus("回答完成");
-        Log.Information("查询完成：总 {Total}ms 首字 {First}ms",
-            sw.ElapsedMilliseconds, firstTokenMs ?? 0);
+        Log.Information("查询完成：总 {Total}ms 首字 {First}ms 末段 {Last}ms 分段 {Chunks} 重排 {Renders}",
+            sw.ElapsedMilliseconds, firstTokenMs ?? 0, lastChunkMs ?? 0, chunks,
+            ResultPopupWindow.PerfRenderCount - renderBase);
 
         // 历史：只记真正拿到内容的（取消/失败不留垃圾记录）。
         // 走后台线程，SQLite 写盘不占查询链路的收尾时间。

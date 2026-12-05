@@ -23,6 +23,7 @@
                             <ComboBoxItem Content="小"/>
                             <ComboBoxItem Content="标准（推荐）"/>
                             <ComboBoxItem Content="大"/>
+                            <ComboBoxItem Content="特大"/>
                         </ComboBox>
                     </Grid>
 
@@ -63,6 +64,19 @@
                                Style="{StaticResource SettingDescription}"
                                Visibility="Collapsed"
                                Text="已关闭：之后只能点右上角 ✕ 关闭查询页。"/>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="流式输出" Style="{StaticResource SettingTitle}"/>
+                        <ui:ToggleSwitch Grid.Column="1" x:Name="StreamSwitch"
+                                         VerticalAlignment="Center" Margin="16,0,0,0"
+                                         Checked="Stream_Changed" Unchecked="Stream_Changed"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 

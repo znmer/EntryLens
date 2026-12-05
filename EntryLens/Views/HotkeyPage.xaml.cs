@@ -35,20 +35,39 @@ public partial class HotkeyPage : UserControl
         MiddleBtnCheck.IsChecked = (_settings.MouseTriggerButtons & 1) != 0;
         XButton1Check.IsChecked = (_settings.MouseTriggerButtons & 2) != 0;
         XButton2Check.IsChecked = (_settings.MouseTriggerButtons & 4) != 0;
+        PauseFullScreenSwitch.IsChecked = _settings.PauseInFullScreen;
 
         _loading = false;
     }
 
-    /// <summary>外壳注册失败后回写状态，让用户知道冲突了。</summary>
-    public void SetHotKeyState(string? error)
+    /// <summary>
+    /// 外壳注册失败后回写状态，让用户知道冲突了；<paramref name="suspended"/>
+    /// 表示此刻正因全屏暂停而暂时没有注册（不是出错）。
+    /// </summary>
+    public void SetHotKeyState(string? error, bool suspended = false)
     {
+        if (suspended)
+        {
+            HotKeyStateText.Text = "全屏中，快捷键已暂停；退出全屏后自动恢复。";
+            SetThemeForeground(HotKeyStateText, "TextFillColorSecondaryBrush",
+                System.Windows.Media.Color.FromRgb(0x60, 0x60, 0x60));
+            return;
+        }
+
         HotKeyStateText.Text = string.IsNullOrEmpty(error)
             ? "热键已生效，在任意程序里按一下就能查询。"
             : $"{error}（可能被其它程序占用，换一个组合键试试）";
 
-        HotKeyStateText.Foreground = string.IsNullOrEmpty(error)
-            ? ThemeBrush("TextFillColorSecondaryBrush", System.Windows.Media.Color.FromRgb(0x60, 0x60, 0x60))
-            : ThemeBrush("SystemFillColorCriticalBrush", System.Windows.Media.Color.FromRgb(0xC4, 0x2B, 0x1C));
+        if (string.IsNullOrEmpty(error))
+        {
+            SetThemeForeground(HotKeyStateText, "TextFillColorSecondaryBrush",
+                System.Windows.Media.Color.FromRgb(0x60, 0x60, 0x60));
+        }
+        else
+        {
+            SetThemeForeground(HotKeyStateText, "SystemFillColorCriticalBrush",
+                System.Windows.Media.Color.FromRgb(0xC4, 0x2B, 0x1C));
+        }
     }
 
     private void ChangeHotKeyBtn_Click(object sender, RoutedEventArgs e)
@@ -99,7 +118,27 @@ public partial class HotkeyPage : UserControl
         SettingsChanged?.Invoke();
     }
 
-    private System.Windows.Media.Brush ThemeBrush(string key, System.Windows.Media.Color fallback)
-        => TryFindResource(key) as System.Windows.Media.Brush
-           ?? new System.Windows.Media.SolidColorBrush(fallback);
+    private void PauseFullScreen_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        _settings.PauseInFullScreen = PauseFullScreenSwitch.IsChecked == true;
+        _settings.Save();
+        Log.Information("全屏暂停已{State}", _settings.PauseInFullScreen ? "开启" : "关闭");
+        SettingsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 用资源引用而不是一次性赋值：赋值会把画笔钉在当前主题上，
+    /// 切到深色主题后这段灰体/红字仍是浅色主题的颜色，等于埋进背景里看不见。
+    /// </summary>
+    private static void SetThemeForeground(FrameworkElement target, string key, System.Windows.Media.Color fallback)
+    {
+        if (Application.Current.TryFindResource(key) is System.Windows.Media.Brush)
+            target.SetResourceReference(TextBlock.ForegroundProperty, key);
+        else
+            target.SetValue(TextBlock.ForegroundProperty,
+                new System.Windows.Media.SolidColorBrush(fallback));
+    }
 }

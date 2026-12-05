@@ -17,7 +17,15 @@ public partial class PopupPage : UserControl
     /// <summary>与 ResultPopupWindow 里的默认值保持一致。</summary>
     private const double DefaultWidth = 460;
     private const double DefaultHeight = 330;
-    private const int DefaultZoom = 135;
+    private const int DefaultZoom = 110;
+
+    /// <summary>
+    /// 字号挡位（百分比，100 = MdXaml 原始大小）。
+    /// 旧版拿 135 当「标准」，实际观感偏大；改版把原来的「小」110 提为标准，
+    /// 上下各留一档，所以数字看着没变多少、看着舒服的位置正好落在「标准」。
+    /// </summary>
+    private static readonly int[] ZoomStops = { 95, 110, 130, 155 };
+    private const int StandardZoomIndex = 1;
 
     /// <summary>预览用的样张：标题、粗体、行内代码、列表、引用、代码块、表格各来一份。</summary>
     private const string PreviewSample = """
@@ -65,15 +73,12 @@ SELECT * FROM orders WHERE id = 1;
     {
         _loading = true;
 
-        ZoomBox.SelectedIndex = _settings.PopupZoom switch
-        {
-            <= 120 => 0,
-            >= 150 => 2,
-            _ => 1,
-        };
+        ZoomBox.SelectedIndex = NearestZoomIndex(_settings.PopupZoom);
 
         ClickAwaySwitch.IsChecked = _settings.ClickOutsideToClose;
         UpdateClickAwayWarning();
+
+        StreamSwitch.IsChecked = _settings.StreamOutput;
 
         RefreshSizeText();
         ReloadThemes();
@@ -91,14 +96,27 @@ SELECT * FROM orders WHERE id = 1;
         if (_loading)
             return;
 
-        _settings.PopupZoom = ZoomBox.SelectedIndex switch
-        {
-            0 => 110,
-            2 => 160,
-            _ => 135,
-        };
+        var index = Math.Clamp(ZoomBox.SelectedIndex, 0, ZoomStops.Length - 1);
+        _settings.PopupZoom = ZoomStops[index];
         _settings.Save();
+
+        // 预览已经展开时只改缩放，不重建文档：省一次排版，也让改动立刻看得见
+        ApplyPreviewZoom();
+
         SettingsChanged?.Invoke();
+    }
+
+    /// <summary>手改过配置或滚轮缩放过，选到最接近的那一档。</summary>
+    private static int NearestZoomIndex(int zoom)
+    {
+        var best = 0;
+        for (var i = 1; i < ZoomStops.Length; i++)
+        {
+            if (Math.Abs(ZoomStops[i] - zoom) < Math.Abs(ZoomStops[best] - zoom))
+                best = i;
+        }
+
+        return best;
     }
 
     private void ResetSizeBtn_Click(object sender, RoutedEventArgs e)
@@ -109,9 +127,10 @@ SELECT * FROM orders WHERE id = 1;
         _settings.Save();
 
         _loading = true;
-        ZoomBox.SelectedIndex = 1;
+        ZoomBox.SelectedIndex = StandardZoomIndex;
         _loading = false;
 
+        ApplyPreviewZoom();
         RefreshSizeText();
         ShowHint("已恢复默认大小，下一条查询生效。");
         SettingsChanged?.Invoke();
@@ -136,6 +155,16 @@ SELECT * FROM orders WHERE id = 1;
         var visibility = on ? Visibility.Collapsed : Visibility.Visible;
 
         ClickAwayWarningText.Visibility = visibility;
+    }
+
+    private void Stream_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        _settings.StreamOutput = StreamSwitch.IsChecked == true;
+        _settings.Save();
+        SettingsChanged?.Invoke();
     }
 
     // ===== Markdown 主题 =====
@@ -220,6 +249,17 @@ SELECT * FROM orders WHERE id = 1;
 
         PreviewPanel.Background = new SolidColorBrush(theme.Background);
         PreviewPanel.BorderBrush = new SolidColorBrush(theme.Border);
+
+        ApplyPreviewZoom();
+    }
+
+    /// <summary>预览也走同一个缩放值，字号调完当场就能判断合不合适。</summary>
+    private void ApplyPreviewZoom()
+    {
+        if (PreviewPanel.Visibility != Visibility.Visible)
+            return;
+
+        PreviewViewer.Zoom = Math.Clamp(_settings.PopupZoom, 80, 200);
     }
 
     private MarkdownTheme SelectedTheme()

@@ -22,6 +22,12 @@ public sealed class ResultPopupStack
     private readonly IServiceProvider _services;
     private readonly List<ResultPopupWindow> _windows = new();
 
+    /// <summary>备用的已预热窗口：关闭最后一层时藏起来留用，下次查询直接拿它，省掉新建窗口的 75~150ms。</summary>
+    private ResultPopupWindow? _spare;
+
+    /// <summary><see cref="CloseAll"/> 期间禁止池化，否则「关闭全部」会被换成「藏起来」。</summary>
+    private bool _suppressPooling;
+
     public ResultPopupStack(IServiceProvider services)
     {
         _services = services;
@@ -31,13 +37,34 @@ public sealed class ResultPopupStack
 
     public ResultPopupWindow? Top => _windows.Count > 0 ? _windows[^1] : null;
 
+    /// <summary>启动预热完成后，把这个已经建好窗口的实例交给栈留着复用。</summary>
+    public void OfferSpare(ResultPopupWindow window)
+    {
+        if (_windows.Count == 0 && _spare is null)
+            _spare = window;
+    }
+
     /// <summary>创建一个弹窗并入栈（尚未显示，由 <see cref="Show"/> 负责定位显示）。</summary>
     public ResultPopupWindow Create(string sourceText)
     {
-        var window = _services.GetRequiredService<ResultPopupWindow>();
-        window.Manager = this;
-        window.SetSource(sourceText);
-        window.ClearAnswer();
+        ResultPopupWindow window;
+
+        if (_windows.Count == 0 && _spare is { } spare)
+        {
+            _spare = null;
+            window = spare;
+            window.Manager = this;
+            window.ResetForReuse(sourceText);
+            Log.Debug("复用预热弹窗");
+        }
+        else
+        {
+            window = _services.GetRequiredService<ResultPopupWindow>();
+            window.Manager = this;
+            window.SetSource(sourceText);
+            window.ClearAnswer();
+        }
+
         window.Closed += OnWindowClosed;
         _windows.Add(window);
         return window;
@@ -77,19 +104,62 @@ public sealed class ResultPopupStack
     /// <summary>关闭全部弹窗（程序退出等）。</summary>
     public void CloseAll()
     {
-        foreach (var window in _windows.ToList())
+        _suppressPooling = true;
+        try
         {
-            try
+            // 备用窗口已经不在栈里了，单独回收（断开 Manager 也会让池化条件不成立）
+            if (_spare is { } spare)
             {
-                if (!window.IsClosed)
-                    window.Close();
+                _spare = null;
+                spare.Manager = null;
+
+                try
+                {
+                    if (!spare.IsClosed)
+                        spare.Close();
+                }
+                catch
+                {
+                    // 忽略
+                }
             }
-            catch
+
+            foreach (var window in _windows.ToList())
             {
-                // 忽略
+                try
+                {
+                    if (!window.IsClosed)
+                        window.Close();
+                }
+                catch
+                {
+                    // 忽略
+                }
             }
+            _windows.Clear();
         }
-        _windows.Clear();
+        finally
+        {
+            _suppressPooling = false;
+        }
+    }
+
+    /// <summary>最后剩下这一层时才值得留用——还有下一层压着时要真的关掉。</summary>
+    internal bool CanPool(ResultPopupWindow window)
+        => !_suppressPooling
+           && _windows.Count == 1
+           && ReferenceEquals(_windows[0], window)
+           && !window.IsClosed;
+
+    /// <summary>窗口已自行 Hide：从栈里摘掉、收进备用槽，并让新的最上层接管「点外部关闭」。</summary>
+    internal void PoolForReuse(ResultPopupWindow window)
+    {
+        window.Closed -= OnWindowClosed;
+        _windows.Remove(window);
+        _spare = window;
+        Top?.EnsureClickAwayHook(true);
+
+        Log.Debug("弹窗已隐藏留用（下次查询直接复用）");
     }
 
     /// <summary>最上层弹窗里选中的文本（嵌套查询用）；没有选中返回 null。</summary>

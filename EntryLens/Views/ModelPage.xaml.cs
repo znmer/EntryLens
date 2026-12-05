@@ -4,11 +4,12 @@ using System.Windows.Media;
 using Microsoft.Extensions.Caching.Memory;
 using Serilog;
 using EntryLens.Services;
+using EntryLens.Services.Ocr;
 
 namespace EntryLens.Views;
 
 /// <summary>
-/// 模型：接口地址、API Key、文本模型、回答长度、连通性测试、回答语言、额外提示词。
+/// 模型：接口地址、API Key、文本模型、回答长度、连通性测试、回答语言、额外提示词、截图识别引擎。
 ///
 /// 保存策略：文本框在失焦时提交并校验 —— 边打边存会把「输了一半的地址」写进配置，
 /// 但也没有「保存」按钮（和 Win11 设置一致）。
@@ -17,16 +18,18 @@ public partial class ModelPage : UserControl
 {
     private readonly AppSettings _settings;
     private readonly DeepSeekQueryService _ai;
+    private readonly OcrEngineRegistry _ocr;
     private readonly IMemoryCache _cache;
 
     private bool _loading;
 
     public event Action? SettingsChanged;
 
-    public ModelPage(AppSettings settings, DeepSeekQueryService ai, IMemoryCache cache)
+    public ModelPage(AppSettings settings, DeepSeekQueryService ai, OcrEngineRegistry ocr, IMemoryCache cache)
     {
         _settings = settings;
         _ai = ai;
+        _ocr = ocr;
         _cache = cache;
 
         InitializeComponent();
@@ -55,7 +58,70 @@ public partial class ModelPage : UserControl
         LanguageBox.SelectedIndex = _settings.AnswerLanguage == AnswerLanguage.English ? 1 : 0;
         CustomPromptBox.Text = _settings.CustomPrompt ?? string.Empty;
 
+        LoadOcrEngines();
+
         _loading = false;
+    }
+
+    // ===== 截图识别引擎 =====
+
+    private void LoadOcrEngines()
+    {
+        _loading = true;
+        OcrBox.Items.Clear();
+
+        var currentId = _settings.ImageRecognition == ImageRecognitionMode.RapidOcr ? "rapid" : "wechat";
+
+        var index = 0;
+        foreach (var engine in _ocr.All)
+        {
+            OcrBox.Items.Add(new ComboBoxItem { Content = engine.DisplayName, Tag = engine.Id });
+            if (string.Equals(engine.Id, currentId, StringComparison.OrdinalIgnoreCase))
+                index = OcrBox.Items.Count - 1;
+        }
+
+        OcrBox.SelectedIndex = index;
+        _loading = false;
+
+        UpdateOcrHint();
+    }
+
+    private void Ocr_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateOcrHint();
+
+        if (_loading)
+            return;
+
+        var id = SelectedOcrId();
+        var mode = id == "rapid" ? ImageRecognitionMode.RapidOcr : ImageRecognitionMode.WeChatOcr;
+        if (mode == _settings.ImageRecognition)
+            return;
+
+        _settings.ImageRecognition = mode;
+        _settings.Save();
+
+        Log.Information("截图识别引擎已改为 {Engine}", id);
+        SettingsChanged?.Invoke();
+    }
+
+    private string SelectedOcrId()
+        => (OcrBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "wechat";
+
+    /// <summary>灰体说明只承担「前提/例外」：正常时一句话交代选哪个，缺组件时说明会自动换引擎。</summary>
+    private void UpdateOcrHint()
+    {
+        var engine = _ocr.Find(SelectedOcrId());
+
+        if (engine is { IsAvailable: false })
+        {
+            OcrHint.Text = "这个引擎的组件不在程序目录里，截图识别会自动换用另一个。";
+            SetThemeForeground(OcrHint, "SystemFillColorCautionBrush", Color.FromRgb(0x9D, 0x5D, 0x00));
+            return;
+        }
+
+        OcrHint.Text = "微信 OCR 对中文更准；RapidOCR 是备选。";
+        SetThemeForeground(OcrHint, "TextFillColorSecondaryBrush", Color.FromRgb(0x60, 0x60, 0x60));
     }
 
     // ===== 提交 =====
@@ -207,16 +273,27 @@ public partial class ModelPage : UserControl
     {
         TestResultText.Text = message;
         TestResultText.Visibility = Visibility.Visible;
-        TestResultText.Foreground = state switch
+
+        var (key, fallback) = state switch
         {
-            State.Success => ThemeBrush("SystemFillColorSuccessBrush", Color.FromRgb(0x0F, 0x7B, 0x0F)),
-            State.Warning => ThemeBrush("SystemFillColorCautionBrush", Color.FromRgb(0x9D, 0x5D, 0x00)),
-            State.Error => ThemeBrush("SystemFillColorCriticalBrush", Color.FromRgb(0xC4, 0x2B, 0x1C)),
-            _ => ThemeBrush("TextFillColorSecondaryBrush", Color.FromRgb(0x60, 0x60, 0x60)),
+            State.Success => ("SystemFillColorSuccessBrush", Color.FromRgb(0x0F, 0x7B, 0x0F)),
+            State.Warning => ("SystemFillColorCautionBrush", Color.FromRgb(0x9D, 0x5D, 0x00)),
+            State.Error => ("SystemFillColorCriticalBrush", Color.FromRgb(0xC4, 0x2B, 0x1C)),
+            _ => ("TextFillColorSecondaryBrush", Color.FromRgb(0x60, 0x60, 0x60)),
         };
+
+        SetThemeForeground(TestResultText, key, fallback);
     }
 
-    /// <summary>主题资源键在个别 WPF-UI 版本里可能缺失，用固定色兜底，避免页面直接崩。</summary>
-    private Brush ThemeBrush(string key, Color fallback)
-        => TryFindResource(key) as Brush ?? new SolidColorBrush(fallback);
+    /// <summary>
+    /// 用资源引用而不是一次性赋值：赋值会把这支画笔钉死在当前主题上，
+    /// 之后切到深色主题仍是浅色文字（设置页里那些「黑字埋进深色背景」就是这么来的）。
+    /// </summary>
+    private static void SetThemeForeground(FrameworkElement target, string key, Color fallback)
+    {
+        if (Application.Current.TryFindResource(key) is Brush)
+            target.SetResourceReference(TextBlock.ForegroundProperty, key);
+        else
+            target.SetValue(TextBlock.ForegroundProperty, new SolidColorBrush(fallback));
+    }
 }

@@ -172,14 +172,17 @@ public partial class App : Application
         Dispatcher.BeginInvoke(new Action(PrewarmPopup), DispatcherPriority.ApplicationIdle);
     }
 
-    /// <summary>启动空闲时预热一次结果弹窗（离屏、不可见，用完即关）。</summary>
+    /// <summary>启动空闲时预热一次结果弹窗，并把它交给弹窗栈留用（不销毁）。</summary>
     private void PrewarmPopup()
     {
         try
         {
             var popup = _provider!.GetRequiredService<ResultPopupWindow>();
             popup.Prewarm();
-            Log.Debug("弹窗预热完成");
+
+            // 预热窗口不关，直接当第一个弹窗：第一次按快捷键也不必再建分层窗口
+            _provider!.GetRequiredService<ResultPopupStack>().OfferSpare(popup);
+            Log.Debug("弹窗预热完成（已留作备用实例）");
         }
         catch (Exception ex)
         {
@@ -426,8 +429,13 @@ public partial class App : Application
                 await Task.Delay(25);
             }
 
-            await Task.Delay(900);   // 等去抖渲染 + 滚动到底
+            await Task.Delay(900);   // 等去抖渲染跑完
             RenderWindowToPng(popup, "uitest-popup-markdown.png");
+
+            // ②b 不自动跟随：答案超出窗口时，滚动条应停在开头（否则从头看不了）
+            var (offset, scrollable) = popup.AnswerScrollState();
+            Log.Information("UI 自检·不自动跟随：可滚动高度={Height:F0} 当前位置={Offset:F0}（期望高度>0 且位置=0）",
+                scrollable, offset);
 
             // ③ 编辑入口：点原文框直接进入编辑（旧「编辑」按钮已移除）
             try
@@ -717,6 +725,16 @@ public partial class App : Application
 
                     RenderWindowToPng(main, file);
                     Log.Information("UI 自检·页面已渲染：{Key} → {File}", key, file);
+
+                    // 模型页比窗口高，末尾的「截图识别」单独拍一张，别让回归图漏掉它
+                    if (key == "model" && FindScrollViewer(main.PageHost.Content as System.Windows.DependencyObject) is { } pageScroll)
+                    {
+                        pageScroll.ScrollToEnd();
+                        await Task.Delay(300);
+                        RenderWindowToPng(main, "uitest-page-model-bottom.png");
+                        pageScroll.ScrollToTop();
+                        await Task.Delay(200);
+                    }
                 }
 
                 // 宽窗口自适应：拉宽后设置卡片要跟着贴到右边界，不能留一片死白
@@ -792,7 +810,7 @@ public partial class App : Application
                     Log.Warning(ex, "UI 自检·实拍窗口失败");
                 }
 
-                // 深色主题下的同一页：确认文字没有埋在深色背景里
+                // 深色主题：逐页拍一遍，确认没有「浅色主题的灰字埋进深色背景」
                 try
                 {
                     main.WindowBackdropType = Wpf.Ui.Controls.WindowBackdropType.None;
@@ -802,7 +820,29 @@ public partial class App : Application
                         Wpf.Ui.Appearance.ApplicationTheme.Dark);
                     await Task.Delay(500);
 
-                    RenderWindowToPng(main, "uitest-page-general-dark.png");
+                    foreach (var (key, _) in pages)
+                    {
+                        main.ShowPage(key);
+                        await Task.Delay(300);
+
+                        if (key == "history" && main.PageHost.Content is Views.HistoryPage darkHistory)
+                        {
+                            darkHistory.SelectFirstForTest();
+                            await Task.Delay(200);
+                        }
+
+                        if (key == "model" && FindScrollViewer(main.PageHost.Content as System.Windows.DependencyObject) is { } darkScroll)
+                        {
+                            darkScroll.ScrollToEnd();
+                            await Task.Delay(300);
+                            RenderWindowToPng(main, "uitest-page-model-bottom-dark.png");
+                            darkScroll.ScrollToTop();
+                            await Task.Delay(200);
+                        }
+
+                        RenderWindowToPng(main, $"uitest-page-{key}-dark.png");
+                        Log.Information("UI 自检·深色页面已渲染：{Key}", key);
+                    }
 
                     Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
                         Wpf.Ui.Appearance.ApplicationTheme.Light);
@@ -1230,8 +1270,11 @@ public partial class App : Application
         => ok ? HotKeyService.Describe(modifiers, (int)vk) : "(未捕获)";
 
     /// <summary>视觉树里找第一个 ScrollViewer（UI 自检滚动到页面底部用）。</summary>
-    private static System.Windows.Controls.ScrollViewer? FindScrollViewer(DependencyObject root)
+    private static System.Windows.Controls.ScrollViewer? FindScrollViewer(DependencyObject? root)
     {
+        if (root is null)
+            return null;
+
         var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)
         {
@@ -1355,6 +1398,7 @@ public partial class App : Application
         services.AddSingleton<HotKeyService>();
         // 全局鼠标钩子：独立线程，供「鼠标触发」与「点击外部关闭」共用
         services.AddSingleton<GlobalMouseHookService>();
+        services.AddSingleton<FullScreenGuard>();
         services.AddSingleton<MouseTriggerService>();
         services.AddSingleton<TrayService>();
         services.AddSingleton<AutoStartService>();
@@ -1393,6 +1437,7 @@ public partial class App : Application
 
             // 鼠标钩子跑在独立线程上，必须显式停：否则线程里的消息循环会让进程退不干净
             _provider?.GetService<GlobalMouseHookService>()?.Stop();
+            _provider?.GetService<FullScreenGuard>()?.Stop();
         }
         catch
         {
