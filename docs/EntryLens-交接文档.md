@@ -65,7 +65,7 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 ```
 EntryLens.sln
 EntryLens/
-  App.xaml(.cs)              DI 装配、单实例、启动流程、--selftest / --uitest
+  App.xaml(.cs)              DI 装配、单实例、启动流程、弹窗预热、--selftest / --uitest / --perftest
                              App.xaml 里放全站排版资源（PageTitle / SettingsCard / NavItemStyle）
   MainWindow.xaml(.cs)       一体化外壳：左标签栏 + 右侧页面切换；主题/热键/鼠标钩子在这里应用
   Views/                     六个内容页（Transient，由 MainWindow 缓存复用）
@@ -151,6 +151,7 @@ dev.bat                      build / run / publish 快捷脚本
 | `MarkdownTheme` | "" | Markdown 主题 id（Typora css 文件名）；空 = 内置默认，跟随深浅色 |
 | `Theme` | `System` | 界面主题：`System` / `Light` / `Dark` |
 | `NavWidth` | 232 | 主界面左侧标签栏宽度（拖分割条后记忆，180~420，越界回落 232） |
+| `HistoryListWidth` | 310 | 历史页列表宽度（拖分割条后记忆，120~640，越界回落 310） |
 | `AutoStart` / `StartMinimized` | false / false | 开机自启 / 自启后进托盘 |
 
 ## 7. 验证与排障
@@ -162,11 +163,18 @@ EntryLens.exe --selftest
 # UI 自检：渲染 PNG 到 %LocalAppData%\EntryLens\uitest-*.png，并验证
 #   截图窗 OS 级命中 + 模拟框选、弹窗定位、复制、诊断导出、
 #   弹窗栈 3→2→1→0、Alt 组合键捕获/注册、主窗口六页渲染、点击原文编辑、
-#   分割线位置（应等于标签栏宽度）、分割条真实拖动（SendInput 模拟按下→拖动→松开）
+#   分割线位置（应等于标签栏宽度）、分割条真实拖动（SendInput 模拟按下→拖动→松开）、
+#   历史页选中态（会选中第一条再截图）
 EntryLens.exe --uitest
+
+# 性能自检：模拟一段流式回答（41 块 / 733 字），输出
+#   弹窗创建/显示耗时、重排次数与单次最大耗时、UI 线程停顿（>120ms 计一次）
+EntryLens.exe --perftest
 ```
 
-关键日志关键字：`可点击=true`、`在屏内=true`、`Alt+Q=true`、`关闭三层后剩余=0`、`L1 UIA：命中`、`L2 剪贴板：命中`、`分割线 X=232.0`、`分割条拖动：232 → 304 … 可拖动`。
+关键日志关键字：`可点击=true`、`在屏内=true`、`Alt+Q=true`、`关闭三层后剩余=0`、`L1 UIA：命中`、`L2 剪贴板：命中`、`分割线 X=232.0`、`分割条拖动：232 → 304 … 可拖动`、`性能自检·第 1 轮：创建=4ms 显示=78ms … UI停顿最大=0ms`。
+
+**性能基线（0.11.2，冻结参考）**：预热后 弹窗创建 3~4ms、显示 78~140ms、单次重排 5~31ms、UI 线程 >120ms 停顿 0 次。若哪天第一次按快捷键又卡半秒，先看 `弹窗预热完成` 有没有打出来。
 
 常见问题：
 
@@ -177,6 +185,7 @@ EntryLens.exe --uitest
 | 截图框选没有提示条 | `截图框选窗口已显示`、`截图提示条定位` 日志；确认窗口背景仍是 `#01000000` |
 | 识别不到字 | `图片识别方式`、引擎 `StatusText`；微信 OCR 依赖 `wco_data\`，缺失会换 RapidOCR |
 | 复制回答失败 | 日志 `复制回答失败` + 占用进程；`ClipboardWriter` 后台重试 |
+| 第一次按快捷键卡半秒 | 启动时是否打了 `弹窗预热完成`；跑 `--perftest` 看创建/显示/重排是否又变大 |
 | 开机自启没生效 | 看 `HKCU\...\Run\EntryLens`；`AutoStartService` 旧值名必须是 `TermQueryTool`（曾误写成 `EntryLens` 导致自启被自己删掉） |
 
 ## 8. 发布流程（现在的做法）

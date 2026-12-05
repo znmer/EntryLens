@@ -81,6 +81,13 @@ public partial class HistoryPage : UserControl
     /// <summary>切到本页时刷新（保证刚查的词立刻出现在列表里）。</summary>
     public void Refresh() => Reload();
 
+    /// <summary>自检用：选中第一条，好在截图里看清「选中态」到底是什么颜色。</summary>
+    internal void SelectFirstForTest()
+    {
+        if (HistoryList.Items.Count > 0)
+            HistoryList.SelectedIndex = 0;
+    }
+
     private void Reload()
     {
         var keyword = SearchBox.Text.Trim();

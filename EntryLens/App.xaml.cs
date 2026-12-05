@@ -71,7 +71,8 @@ public partial class App : Application
         // 自检/UI 自检允许并存，方便开发时调试。
         var isDiagnosticRun = e.Args.Any(a =>
             a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)
-            || a.Equals("--uitest", StringComparison.OrdinalIgnoreCase));
+            || a.Equals("--uitest", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--perftest", StringComparison.OrdinalIgnoreCase));
 
         if (!isDiagnosticRun)
         {
@@ -121,6 +122,14 @@ public partial class App : Application
             return;
         }
 
+        // 性能自检：模拟流式回答，量重排与 UI 线程停顿（定位「按快捷键后卡顿」）。
+        // 用法：EntryLens.exe --perftest
+        if (e.Args.Any(a => a.Equals("--perftest", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunPerfTest();
+            return;
+        }
+
         // 让注册表里的自启动状态与配置保持一致（比如用户手动删过注册表）
         try
         {
@@ -148,6 +157,25 @@ public partial class App : Application
 
         // 预建连：后台先把到 API 的 TCP/TLS 握好，用户第一次划词少等一截
         _ = _provider.GetRequiredService<DeepSeekQueryService>().WarmUpAsync();
+
+        // 弹窗预热：第一次弹窗要付 XAML 解析 + 分层窗口创建 + MdXaml 首次排版（实测约 570ms，
+        // 全在 UI 线程上），放到启动后的空闲时段离屏做掉，免得用户第一次按快捷键时卡一下。
+        Dispatcher.BeginInvoke(new Action(PrewarmPopup), DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>启动空闲时预热一次结果弹窗（离屏、不可见，用完即关）。</summary>
+    private void PrewarmPopup()
+    {
+        try
+        {
+            var popup = _provider!.GetRequiredService<ResultPopupWindow>();
+            popup.Prewarm();
+            Log.Debug("弹窗预热完成");
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "弹窗预热失败（不影响使用）");
+        }
     }
 
     /// <summary>启动诊断：OCR 引擎、模型、识别方式、Key 是否就绪，全写进日志。</summary>
@@ -645,6 +673,14 @@ public partial class App : Application
                 {
                     main.ShowPage(key);
                     await Task.Delay(350);
+
+                    // 历史页选中第一条再拍：选中态要被看见（早先踩过「选中色比悬停还淡」）
+                    if (key == "history" && main.PageHost.Content is Views.HistoryPage historyPage)
+                    {
+                        historyPage.SelectFirstForTest();
+                        await Task.Delay(200);
+                    }
+
                     RenderWindowToPng(main, file);
                     Log.Information("UI 自检·页面已渲染：{Key} → {File}", key, file);
                 }
@@ -762,6 +798,146 @@ public partial class App : Application
             LogService.Shutdown();
             Shutdown();
         }
+    }
+
+    /// <summary>
+    /// 性能自检：模拟一次流式回答，量「弹窗创建 / 显示 / 每次重排 / UI 线程停顿」。
+    /// 用来定位「按快捷键后短时间卡顿」，不依赖人工看屏。
+    /// 用法：EntryLens.exe --perftest
+    /// </summary>
+    private async void RunPerfTest()
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        try
+        {
+            LogStartupDiagnostics();
+
+            var stack = _provider!.GetRequiredService<ResultPopupStack>();
+            var sample = PerfSampleAnswer();
+            var chunks = PerfSplitChunks(sample, 18).ToList();
+
+            // 先跑一次预热，模拟"启动后空闲时已经热过"的真实状态
+            _provider!.GetRequiredService<ResultPopupWindow>().Prewarm();
+            Log.Information("性能自检·预热完成");
+
+            for (var round = 1; round <= 3; round++)
+            {
+                ResultPopupWindow.ResetPerfCounters();
+                var stall = new UiStallMonitor(Dispatcher);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+
+                var popup = stack.Create("perftest");
+                var createMs = clock.Elapsed.TotalMilliseconds;
+
+                stack.Show(popup, 500, 400);
+                var showMs = clock.Elapsed.TotalMilliseconds - createMs;
+
+                // 假装 SSE 每 25ms 推一块（比真实网络更快，压力更大一点）
+                foreach (var chunk in chunks)
+                {
+                    popup.AppendAnswer(chunk);
+                    await Task.Delay(25);
+                }
+
+                await Task.Delay(600);
+                popup.FinishAnswer();
+                stall.Stop();
+
+                var totalMs = clock.Elapsed.TotalMilliseconds;
+                Log.Information(
+                    "性能自检·第 {Round} 轮：创建={Create:F0}ms 显示={Show:F0}ms 块={Chunks} 字符={Len} " +
+                    "重排{Renders}次 合计={RenderTotal:F0}ms 单次最大={RenderMax:F0}ms " +
+                    "UI停顿最大={Stall:F0}ms 超120ms={Stalls}次 全程={Total:F0}ms",
+                    round, createMs, showMs, chunks.Count, sample.Length,
+                    ResultPopupWindow.PerfRenderCount, ResultPopupWindow.PerfRenderMsTotal,
+                    ResultPopupWindow.PerfRenderMsMax, stall.MaxLateness, stall.StallCount, totalMs);
+
+                popup.Close();
+                await Task.Delay(400);
+            }
+
+            stack.CloseAll();
+            Log.Information("========== 性能自检结束 ==========");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "性能自检失败");
+        }
+
+        LogService.Shutdown();
+        Shutdown();
+    }
+
+    /// <summary>模拟一段真实长度的回答（标题/列表/表格/代码都有，重排最费）</summary>
+    private static string PerfSampleAnswer() =>
+        "### serendipity\n\n" +
+        "**音标** /ˌserənˈdɪpəti/ ｜ **词性** n. ｜ **常用度** 中频\n\n" +
+        "意外发现美好事物的能力；机缘巧合。常用来形容「本来没在找，却意外碰上好东西」。\n\n" +
+        "**词源**\n\n" +
+        "1754 年由英国作家 Horace Walpole 在书信里造出，源自波斯童话《The Three Princes of Serendip》" +
+        "（Serendip 是斯里兰卡的古称），书里三位王子总在旅途中意外发现宝物。\n\n" +
+        "**常见搭配**\n\n" +
+        "- `pure serendipity` 纯粹的巧合\n" +
+        "- `a moment of serendipity` 机缘一刻\n" +
+        "- `serendipity of discovery` 发现中的偶然性\n\n" +
+        "**例句**\n\n" +
+        "> Finding this little cafe on the way home was pure serendipity.\n" +
+        "> 回家路上撞见这家小咖啡馆，纯属机缘巧合。\n\n" +
+        "**近义词对比**\n\n" +
+        "| 词 | 含义 | 语感 |\n| --- | --- | --- |\n" +
+        "| serendipity | 意外的好运 | 偏褒义、书面 |\n| coincidence | 巧合 | 中性、可好可坏 |\n" +
+        "| luck | 运气 | 最口语 |\n\n" +
+        "**代码里的同名用法**\n\n" +
+        "```csharp\n// 有些库把这名字用在「顺着数据意外找到线索」的 API 上\nvar hits = Search(query).Where(IsUnexpected);\n```\n\n" +
+        "**记忆提示**：Serendip 是古斯里兰卡的名字，三位王子一路捡宝，于是「意外捡到好东西」就叫 serendipity。";
+
+    /// <summary>把文本切成近似 SSE 的碎片（按字符切，不破坏 Markdown 语义也没关系，正好压测畸形输入）</summary>
+    private static IEnumerable<string> PerfSplitChunks(string text, int size)
+    {
+        for (var i = 0; i < text.Length; i += size)
+            yield return text.Substring(i, Math.Min(size, text.Length - i));
+    }
+
+    /// <summary>UI 线程停顿探测：每 50ms 一次心跳，实际迟到超过 120ms 就记一笔。</summary>
+    private sealed class UiStallMonitor
+    {
+        private const int IntervalMs = 50;
+        private const double ThresholdMs = 120;
+
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+        private readonly DispatcherTimer _timer;
+        private long _lastTick;
+
+        public double MaxLateness { get; private set; }
+        public int StallCount { get; private set; }
+
+        public UiStallMonitor(System.Windows.Threading.Dispatcher dispatcher)
+        {
+            _timer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(IntervalMs),
+                DispatcherPriority.Normal,
+                (_, _) => Tick(),
+                dispatcher);
+            _timer.Start();
+        }
+
+        private void Tick()
+        {
+            var now = _clock.ElapsedMilliseconds;
+            if (_lastTick > 0)
+            {
+                var late = now - _lastTick - IntervalMs;
+                if (late > ThresholdMs)
+                {
+                    StallCount++;
+                    MaxLateness = Math.Max(MaxLateness, late);
+                }
+            }
+            _lastTick = now;
+        }
+
+        public void Stop() => _timer.Stop();
     }
 
     /// <summary>

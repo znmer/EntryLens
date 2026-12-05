@@ -102,6 +102,52 @@ public partial class ResultPopupWindow : Window
         };
     }
 
+    /// <summary>
+    /// 预热：离屏 + 全透明地 Show 一次，把 XAML 解析、分层窗口创建、MdXaml 首次排版
+    /// 这些一次性开销在启动空闲时付掉。
+    /// 实测第一次弹窗要 173ms(创建) + 219ms(显示) + 176ms(首次重排)，不预热就会卡在第一次快捷键上。
+    /// </summary>
+    internal void Prewarm()
+    {
+        try
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -32000;
+            Top = -32000;
+            Opacity = 0;
+
+            Show();
+
+            AnswerViewer.Markdown =
+                "## 预热\n\n正文 **加粗**、`行内代码`\n\n" +
+                "| 列 | 值 |\n| --- | --- |\n| a | 1 |\n\n" +
+                "```csharp\nvar x = 1;\n```\n";
+
+            if (AnswerViewer.Document is { } doc)
+            {
+                doc.PagePadding = new Thickness(0);
+                _themes.ApplyToDocument(doc, _theme);
+            }
+
+            UpdateLayout();
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "弹窗预热失败（不影响使用）");
+        }
+        finally
+        {
+            try
+            {
+                Close();
+            }
+            catch
+            {
+                // 预热窗口关不掉也无所谓
+            }
+        }
+    }
+
     #region 显示 / 定位
 
     /// <summary>
@@ -516,13 +562,21 @@ public partial class ResultPopupWindow : Window
             DispatcherPriority.Background,
             (_, _) => RenderAnswer(),
             Dispatcher);
-        _renderTimer.Stop();
-        _renderTimer.Start();
+
+        // 不要每次 Append 都 Stop/Start：那样只要 token 间隔小于 120ms，计时器会被一直往后推，
+        // 整个流式过程一次都不重排（表现为打字机效果消失、答案在结束时整块蹦出来）。
+        // 这里只保证"计时器在跑"，让它按 120ms 的节奏走。
+        if (!_renderTimer.IsEnabled)
+            _renderTimer.Start();
     }
 
     private void RenderAnswer()
     {
         _renderTimer?.Stop();
+
+        // 渲染耗时要能量出来：流式回答每 120ms 重排一次，单次过重就会让整个 UI 线程发卡
+        PerfRenderCount++;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
 
         try
         {
@@ -534,8 +588,6 @@ public partial class ResultPopupWindow : Window
                 _themes.ApplyToDocument(doc, _theme);
             }
 
-            Log.Debug("Markdown 渲染：Zoom={Zoom:F2} DocumentFont={Font}",
-                AnswerViewer.Zoom, AnswerViewer.Document?.FontSize ?? 0);
             ScrollAnswerToEnd();
         }
         catch (Exception ex)
@@ -546,6 +598,23 @@ public partial class ResultPopupWindow : Window
             NoticeText.Text = FallbackPlainText();
             NoticeText.Visibility = Visibility.Visible;
         }
+        finally
+        {
+            PerfRenderMsTotal += sw.Elapsed.TotalMilliseconds;
+            PerfRenderMsMax = Math.Max(PerfRenderMsMax, sw.Elapsed.TotalMilliseconds);
+        }
+    }
+
+    // ===== 渲染耗时统计（--perftest 用，也方便在日志里发现单次重排异常） =====
+    internal static long PerfRenderCount;
+    internal static double PerfRenderMsTotal;
+    internal static double PerfRenderMsMax;
+
+    internal static void ResetPerfCounters()
+    {
+        PerfRenderCount = 0;
+        PerfRenderMsTotal = 0;
+        PerfRenderMsMax = 0;
     }
 
     /// <summary>
