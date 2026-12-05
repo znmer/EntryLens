@@ -1,0 +1,131 @@
+<UserControl x:Class="EntryLens.Views.PopupPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:mdx="clr-namespace:MdXaml;assembly=MdXaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
+        <StackPanel>
+
+            <TextBlock Text="查询页" Style="{StaticResource PageTitle}"/>
+
+            <!-- ===== 显示 ===== -->
+            <TextBlock Text="显示" Style="{StaticResource GroupTitle}" Margin="2,12,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="正文文字大小" Style="{StaticResource SettingTitle}"/>
+                        <ComboBox Grid.Column="1" x:Name="ZoomBox" Width="150" Margin="16,0,0,0"
+                                  VerticalAlignment="Center" SelectionChanged="Zoom_Changed">
+                            <ComboBoxItem Content="小"/>
+                            <ComboBoxItem Content="标准（推荐）"/>
+                            <ComboBoxItem Content="大"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="窗口大小" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock x:Name="SizeText" Style="{StaticResource SettingDescription}"/>
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" Content="恢复默认" Height="32" MinWidth="96"
+                                   Margin="16,0,0,0" VerticalAlignment="Center"
+                                   Click="ResetSizeBtn_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== 行为 ===== -->
+            <TextBlock Text="行为" Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="点击窗口外自动关闭" Style="{StaticResource SettingTitle}"/>
+                        <ui:ToggleSwitch Grid.Column="1" x:Name="ClickAwaySwitch"
+                                         VerticalAlignment="Center" Margin="16,0,0,0"
+                                         Checked="ClickAway_Changed" Unchecked="ClickAway_Changed"/>
+                    </Grid>
+
+                    <TextBlock x:Name="ClickAwayWarningText" Margin="16,0,16,14"
+                               Style="{StaticResource SettingDescription}"
+                               Visibility="Collapsed"
+                               Text="已关闭：之后只能点右上角 ✕ 关闭查询页。"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Markdown 风格 ===== -->
+            <Grid Margin="2,0,2,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Markdown 风格" Style="{StaticResource GroupTitle}" Margin="0"/>
+                <ui:Button Grid.Column="1" Content="刷新" Height="32" MinWidth="76"
+                           Click="RefreshThemesBtn_Click"/>
+                <ui:Button Grid.Column="2" Content="主题文件夹" Height="32" MinWidth="104"
+                           Margin="8,0,0,0" Click="OpenThemeFolderBtn_Click"/>
+            </Grid>
+
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel Margin="16,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="排版主题" Style="{StaticResource SettingTitle}"/>
+                        <ComboBox Grid.Column="1" x:Name="ThemeBox" Width="220" Margin="16,0,0,0"
+                                  VerticalAlignment="Center" SelectionChanged="Theme_Changed"/>
+                    </Grid>
+
+                    <TextBlock x:Name="ThemeHint" Margin="0,10,0,0"
+                               Style="{StaticResource SettingDescription}"
+                               Visibility="Collapsed"/>
+
+                    <Border Style="{StaticResource CardDivider}" Margin="0,14,0,0"/>
+
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="预览效果" Style="{StaticResource SettingTitle}"/>
+                        <ui:Button Grid.Column="1" x:Name="PreviewBtn" Content="展开"
+                                   Height="32" MinWidth="76"
+                                   HorizontalAlignment="Right" Click="PreviewBtn_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 预览：背景/边框都用主题色，所见即所得 -->
+            <Border x:Name="PreviewPanel" Visibility="Collapsed"
+                    CornerRadius="8" BorderThickness="1" Padding="18,14,10,8"
+                    Margin="0,0,0,20">
+                <mdx:MarkdownScrollViewer x:Name="PreviewViewer" Height="228"
+                                          Background="Transparent" BorderThickness="0"
+                                          Padding="0" IsToolBarVisible="False"
+                                          IsSelectionEnabled="False"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"/>
+            </Border>
+
+            <TextBlock x:Name="HintText" Style="{StaticResource SettingDescription}"
+                       Margin="2,0,0,0" Visibility="Collapsed"/>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

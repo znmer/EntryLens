@@ -1,6 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using Windows.Win32;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
@@ -215,12 +218,19 @@ public partial class App : Application
             if (!outcome.Success)
                 Log.Warning("自检·提示：{Hint}", outcome.Hint);
 
-            // ③ 设置页能否正常创建并显示（验证 XAML 资源键、控件加载）
-            var settingsWindow = _provider!.GetRequiredService<SettingsWindow>();
-            settingsWindow.Show();
-            await Task.Delay(500);
-            Log.Information("自检·设置页：IsVisible={Visible}", settingsWindow.IsVisible);
-            settingsWindow.Close();
+            // ③ 主窗口各页面能否正常创建（验证 XAML 资源键、控件加载）
+            var mainWindow = _provider!.GetRequiredService<MainWindow>();
+            mainWindow.Show();
+            await Task.Delay(600);
+
+            foreach (var key in new[] { "general", "popup", "model", "hotkey", "history", "help" })
+            {
+                mainWindow.ShowPage(key);
+                await Task.Delay(200);
+            }
+
+            Log.Information("自检·主窗口与六个页面：IsVisible={Visible}", mainWindow.IsVisible);
+            mainWindow.Close();
             await Task.Delay(200);
         }
         catch (Exception ex)
@@ -445,12 +455,12 @@ public partial class App : Application
                 Log.Warning(ex, "UI 自检·诊断日志导出失败");
             }
 
-            // ⑤ 首次运行引导横幅（无 Key 时应可见）
+            // ⑤ 首次运行：没有 Key 时主界面应直接停在「模型」页
             try
             {
                 var main = _provider!.GetRequiredService<MainWindow>();
-                Log.Information("UI 自检·主窗口：Title={Title} 横幅={Visible} 文本={Text}",
-                    main.Title, main.SetupBanner.Visibility, main.SetupBannerText.Text);
+                Log.Information("UI 自检·主窗口：Title={Title} 默认页={Page}",
+                    main.Title, main.CurrentPageKey);
             }
             catch (Exception ex)
             {
@@ -563,35 +573,183 @@ public partial class App : Application
                 Log.Warning(ex, "UI 自检·Alt 组合键注册检查失败");
             }
 
-            // ⑧ 主窗口 / 设置页外观（验证左上角图标与新版设置项排版）
+            // ⑧ 主窗口外观：一体化导航界面的六个页面各渲染一张
             try
             {
                 var main = _provider!.GetRequiredService<MainWindow>();
                 main.Show();
-                await Task.Delay(600);
-                RenderWindowToPng(main, "uitest-main.png");
-                Log.Information("UI 自检·主窗口：Title={Title} 图标={Icon}", main.Title, main.Icon);
+                await Task.Delay(700);
 
-                var settingsWin = _provider!.GetRequiredService<SettingsWindow>();
-                settingsWin.Owner = main;
-                settingsWin.Show();
-                await Task.Delay(600);
-                RenderWindowToPng(settingsWin, "uitest-settings.png");
+                // Mica 是系统合成器画的，RenderTargetBitmap 拍不到，会渲染成纯黑；
+                // 截图验证排版时临时换成不透明底色，拍完还原。
+                main.WindowBackdropType = Wpf.Ui.Controls.WindowBackdropType.None;
+                main.Background = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(0xF3, 0xF3, 0xF3));
+                await Task.Delay(300);
 
-                // 滚到底再渲一张，确认「回答 / 外观 / 关于」都排得下
-                if (FindScrollViewer(settingsWin) is { } sv)
+                Log.Information("UI 自检·主窗口：Title={Title} 图标={Icon} 尺寸={W}x{H}",
+                    main.Title, main.Icon, main.ActualWidth, main.ActualHeight);
+
+                // 分割条命中探测：确认 7px 拖拽热区有没有被别的元素盖住
+                foreach (var probeX in new[] { 228.0, 232.0, 235.0, 238.0 })
                 {
-                    sv.ScrollToEnd();
-                    await Task.Delay(400);
-                    RenderWindowToPng(settingsWin, "uitest-settings-bottom.png");
+                    var probeHit = main.InputHitTest(new System.Windows.Point(probeX, 300));
+                    var chain = new List<string>();
+                    var cur = probeHit as System.Windows.DependencyObject;
+                    while (cur is not null && chain.Count < 6)
+                    {
+                        chain.Add(cur is System.Windows.FrameworkElement fe && !string.IsNullOrEmpty(fe.Name)
+                            ? $"{cur.GetType().Name}#{fe.Name}"
+                            : cur.GetType().Name);
+                        cur = System.Windows.Media.VisualTreeHelper.GetParent(cur);
+                    }
+                    Log.Information("UI 自检·命中 X={X} → {Chain}", probeX, string.Join(" < ", chain));
                 }
 
-                settingsWin.Close();
+                // 分割线要贴在两侧底色的交界处（左栏宽度），偏右就会看出「线在缝右边」
+                if (main.NavDivider.TransformToAncestor(main) is { } dividerTransform)
+                {
+                    var dividerX = dividerTransform
+                        .Transform(new System.Windows.Point(0, 0)).X;
+                    Log.Information("UI 自检·分割线 X={X:F1}，标签栏宽度={W:F1}（应相等）",
+                        dividerX, main.NavColumn.ActualWidth);
+                }
+
+                // 真实拖动分割条：模拟鼠标按下→移动→松开，确认宽度真的变了且写进配置
+                await CheckSplitterDragAsync(main);
+
+                var pages = new (string Key, string File)[]
+                {
+                    ("general", "uitest-page-general.png"),
+                    ("popup",   "uitest-page-popup.png"),
+                    ("model",   "uitest-page-model.png"),
+                    ("hotkey",  "uitest-page-hotkey.png"),
+                    ("history", "uitest-page-history.png"),
+                    ("help",    "uitest-page-help.png"),
+                };
+
+                // 造一条带特殊标记的临时历史，好验证详情区排版；渲染完立刻删掉
+                var history = _provider!.GetRequiredService<HistoryService>();
+                history.Add(
+                    "__uitest_demo__ serendipity",
+                    "**serendipity**\n\n" +
+                    "意外发现美好事物的能力；机缘巧合。\n\n" +
+                    "- 词源：18 世纪由 Horace Walpole 造词\n" +
+                    "- 例句：Finding this cafe was pure serendipity.\n\n" +
+                    "| 词性 | 含义 |\n| --- | --- |\n| 名词 | 意外的幸运 |",
+                    "Uia",
+                    "chrome");
+                var demoEntry = history.Search("__uitest_demo__").FirstOrDefault();
+
+                foreach (var (key, file) in pages)
+                {
+                    main.ShowPage(key);
+                    await Task.Delay(350);
+                    RenderWindowToPng(main, file);
+                    Log.Information("UI 自检·页面已渲染：{Key} → {File}", key, file);
+                }
+
+                // 宽窗口自适应：拉宽后设置卡片要跟着贴到右边界，不能留一片死白
+                try
+                {
+                    var oldWidth = main.Width;
+                    main.Width = 1180;
+                    main.ShowPage("general");
+                    await Task.Delay(500);
+                    RenderWindowToPng(main, "uitest-page-general-wide.png");
+                    main.Width = oldWidth;
+                    await Task.Delay(200);
+                    Log.Information("UI 自检·宽窗口已渲染：uitest-page-general-wide.png");
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "UI 自检·宽窗口渲染失败");
+                }
+
+                // Markdown 主题预览：展开「查询页」的预览面板再拍一张，
+                // 用来确认 css 解析结果真的落到样式上（颜色/字体/代码块/表格都要看得到差别）
+                try
+                {
+                    main.ShowPage("popup");
+                    await Task.Delay(300);
+
+                    if (main.PageHost.Content is Views.PopupPage popupPage)
+                    {
+                        popupPage.TogglePreviewForTest();
+                        await Task.Delay(600);
+                        main.PageHost.UpdateLayout();
+                        await Task.Delay(200);
+                        RenderWindowToPng(main, "uitest-page-popup-preview.png");
+                        Log.Information("UI 自检·主题预览已渲染：uitest-page-popup-preview.png");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "UI 自检·主题预览渲染失败");
+                }
+
+                if (demoEntry is not null)
+                    history.Delete(demoEntry.Id);
+
+                // 还原真实 Mica 底色，按屏幕像素实拍一张 —— RenderTargetBitmap 拍不到
+                // 系统合成器绘制的 Mica，必须实拍才能确认标题在真实背景上看得清。
+                main.ShowPage("general");
+                main.WindowBackdropType = Wpf.Ui.Controls.WindowBackdropType.Mica;
+                main.Background = System.Windows.Media.Brushes.Transparent;
+                main.Activate();
+                await Task.Delay(800);
+
+                try
+                {
+                    var tl = main.PointToScreen(new System.Windows.Point(0, 0));
+                    var br = main.PointToScreen(new System.Windows.Point(
+                        main.ActualWidth, main.ActualHeight));
+
+                    var shot = ScreenCapture.CaptureRegion(new ScreenRegion(
+                        (int)tl.X, (int)tl.Y, (int)br.X, (int)br.Y));
+
+                    var shotDir = System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "EntryLens");
+                    var shotPath = System.IO.Path.Combine(shotDir, "uitest-real-window.png");
+
+                    System.IO.File.WriteAllBytes(shotPath,
+                        EntryLens.Services.Ocr.OcrImageUtil.ToPngBytes(shot));
+                    Log.Information("UI 自检·真实窗口实拍（Mica）：{Path}", shotPath);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "UI 自检·实拍窗口失败");
+                }
+
+                // 深色主题下的同一页：确认文字没有埋在深色背景里
+                try
+                {
+                    main.WindowBackdropType = Wpf.Ui.Controls.WindowBackdropType.None;
+                    main.Background = new System.Windows.Media.SolidColorBrush(
+                        System.Windows.Media.Color.FromRgb(0x20, 0x20, 0x20));
+                    Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+                        Wpf.Ui.Appearance.ApplicationTheme.Dark);
+                    await Task.Delay(500);
+
+                    RenderWindowToPng(main, "uitest-page-general-dark.png");
+
+                    Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+                        Wpf.Ui.Appearance.ApplicationTheme.Light);
+                    main.WindowBackdropType = Wpf.Ui.Controls.WindowBackdropType.Mica;
+                    main.Background = System.Windows.Media.Brushes.Transparent;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "UI 自检·深色主题渲染失败");
+                }
+
+                main.ShowPage("general");
                 main.Hide();
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "UI 自检·主窗口/设置页渲染失败");
+                Log.Warning(ex, "UI 自检·主窗口页面渲染失败");
             }
         }
         catch (Exception ex)
@@ -697,6 +855,105 @@ public partial class App : Application
         encoder.Save(stream);
 
         Log.Information("UI 自检·定位示意图：{Path}", path);
+    }
+
+    /// <summary>
+    /// 端到端验证标签栏分割条：模拟「按下 → 拖动 → 松开」，比较拖动前后宽度。
+    /// 只做命中测试看不出「点得中但拖不动」这类问题（鼠标事件被别处截走时就是这样）。
+    /// </summary>
+    private async Task CheckSplitterDragAsync(MainWindow main)
+    {
+        var settings = _provider!.GetRequiredService<AppSettings>();
+        var before = main.NavColumn.ActualWidth;
+
+        // 模拟输入在窗口刚显示时偶发丢事件（13:47 那次就白报了一次「拖不动」），
+        // 失败时重试一次再下结论，避免自检自己误导自己。
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            if (await TrySplitterDragAsync(main, before, attempt))
+            {
+                // 复原，避免自检污染用户配置
+                main.NavColumn.Width = new GridLength(before);
+                settings.NavWidth = before;
+                settings.Save();
+                return;
+            }
+        }
+
+        Log.Information("UI 自检·分割条拖动：{Before:F0} → 拖不动（重试后仍不动）", before);
+    }
+
+    /// <summary>试一次模拟拖动，返回宽度是否真的变了。</summary>
+    private async Task<bool> TrySplitterDragAsync(MainWindow main, double before, int attempt)
+    {
+        var settings = _provider!.GetRequiredService<AppSettings>();
+        var start = main.PointToScreen(new System.Windows.Point(before + 3, 320));
+
+        try
+        {
+            main.Activate();
+            await Task.Delay(300);
+            Log.Information("UI 自检·拖动检查起点：IsActive={Active} 目标={X:F0},{Y:F0}",
+                main.IsActive, start.X, start.Y);
+
+            SendMouseMove(start.X, start.Y);
+            await Task.Delay(150);
+            PInvoke.GetCursorPos(out var cursor);
+            Log.Information("UI 自检·光标实际位置={X},{Y} 分割条 IsMouseOver={Over}",
+                cursor.X, cursor.Y, main.NavSplitter.IsMouseOver);
+
+            SendMouseButton(down: true);
+            await Task.Delay(80);
+            Log.Information("UI 自检·按下后 IsMouseCaptured={Cap} 窗口位置={L},{T}",
+                main.NavSplitter.IsMouseCaptured, main.Left, main.Top);
+
+            for (var step = 1; step <= 6; step++)
+            {
+                await Task.Delay(60);
+                SendMouseMove(start.X + step * 12, start.Y);
+            }
+
+            await Task.Delay(150);
+            SendMouseButton(down: false);
+            await Task.Delay(500);
+
+            var after = main.NavColumn.ActualWidth;
+            var moved = Math.Abs(after - before) > 8;
+
+            Log.Information(
+                "UI 自检·分割条拖动（第 {Attempt} 次）：{Before:F0} → {After:F0}，配置 NavWidth={Saved:F0} → {Result}",
+                attempt, before, after, settings.NavWidth, moved ? "可拖动" : "拖不动");
+            return moved;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "UI 自检·分割条拖动检查失败");
+        }
+
+        return false;
+    }
+
+    /// <summary>绝对坐标移动鼠标（0~65535 归一化）。</summary>
+    private static void SendMouseMove(double x, double y)
+    {
+        var screenW = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSCREEN);
+        var screenH = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSCREEN);
+
+        var input = new INPUT { type = INPUT_TYPE.INPUT_MOUSE };
+        input.Anonymous.mi.dx = (int)Math.Round(x * 65535.0 / Math.Max(1, screenW - 1));
+        input.Anonymous.mi.dy = (int)Math.Round(y * 65535.0 / Math.Max(1, screenH - 1));
+        input.Anonymous.mi.dwFlags =
+            MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE | MOUSE_EVENT_FLAGS.MOUSEEVENTF_ABSOLUTE;
+        PInvoke.SendInput([input], Marshal.SizeOf<INPUT>());
+    }
+
+    private static void SendMouseButton(bool down)
+    {
+        var input = new INPUT { type = INPUT_TYPE.INPUT_MOUSE };
+        input.Anonymous.mi.dwFlags = down
+            ? MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTDOWN
+            : MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTUP;
+        PInvoke.SendInput([input], Marshal.SizeOf<INPUT>());
     }
 
     /// <summary>把窗口视觉树渲染成 PNG（验证布局用，不依赖屏幕截图）。</summary>
@@ -837,6 +1094,9 @@ public partial class App : Application
         services.AddSingleton<CaptureStatsService>();
         services.AddSingleton<ResultPopupStack>();
         services.AddSingleton<DiagnosticsService>();
+        services.AddSingleton<HistoryService>();
+        services.AddSingleton<Services.Markdown.MarkdownThemeCatalog>();
+        services.AddSingleton<Services.Markdown.MarkdownThemeApplier>();
         services.AddSingleton<CaptureCoordinator>();
 
         // 大模型查询：真实实现 → 缓存 → 本地词典优先（链式装饰，调用方只认 IQueryService）
@@ -861,7 +1121,14 @@ public partial class App : Application
         // 界面
         services.AddTransient<ResultPopupWindow>();
         services.AddSingleton<MainWindow>();
-        services.AddTransient<SettingsWindow>();
+
+        // 一体化界面的六个页面（Transient，由 MainWindow 缓存复用）
+        services.AddTransient<Views.GeneralPage>();
+        services.AddTransient<Views.PopupPage>();
+        services.AddTransient<Views.ModelPage>();
+        services.AddTransient<Views.HotkeyPage>();
+        services.AddTransient<Views.HistoryPage>();
+        services.AddTransient<Views.HelpPage>();
 
         // 触发与常驻
         services.AddSingleton<HotKeyService>();

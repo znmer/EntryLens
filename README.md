@@ -3,7 +3,7 @@
 > A hotkey-driven AI lookup lens for any word, term, error or code snippet.
 > 选中任意文字按快捷键，鼠标旁弹出 AI 解释；没选中时自动进入截图 OCR 查询。
 
-![结果弹窗](docs/images/popup-markdown.png)
+![主界面](docs/images/main-window.png)
 
 ## 功能
 
@@ -11,7 +11,10 @@
 - **不抢焦点弹窗**：`WS_EX_NOACTIVATE`，不打断原程序；可拖动、右下角缩放、Ctrl+滚轮缩放
 - **嵌套查询栈**：结果里遇到陌生词，直接选中再按快捷键 → 新弹窗叠在上层，旧窗口保留；点弹窗外逐层关闭
 - **Markdown 渲染**：标题/列表/表格/代码块/引用（MdXaml + FlowDocument）
-- **设置可调**：热键 + 鼠标触发键、API 端点/Key/模型、截图识别引擎、回答语言、自定义提示词、弹窗文字大小、开机自启/托盘启动
+- **可换 Typora 主题**：直接读 `%APPDATA%\Typora\themes\*.css`，取正文/标题/代码/表格配色与字体；查询页可展开实时样张预览，弹窗外壳同步换色
+- **一体化主界面**：左侧标签栏（常规 / 查询页 / 模型 / 热键 / 历史 / 帮助），与设置页合并成一个窗口；标签栏宽度可拖动（180~420px，记住宽度）
+- **查询历史**：本地 SQLite，搜索、查看完整答案、重新查询、复制、删除、清空
+- **设置可调**：热键 + 鼠标触发键、API 端点/Key/模型、截图识别引擎、回答语言、自定义提示词、弹窗文字大小与尺寸、点击外部是否关闭、界面主题、开机自启/托盘启动
 - **两种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX，备选）
 - **流式输出**：先回显原文，再逐字追加答案；本地词典 → LRU 缓存 → 大模型三级查询链
 - **托盘常驻**：全局热键 + 鼠标中键/侧键触发，开机自启；**单实例**（重复启动唤醒已有窗口）
@@ -20,9 +23,13 @@
 
 ## 截图
 
-| 结果弹窗（Markdown） | 弹窗展开方向 |
+| 结果弹窗（Typora 主题） | 原文回显 / 提示态 |
 |---|---|
-| ![](docs/images/popup-markdown.png) | ![](docs/images/placement.png) |
+| ![](docs/images/popup-markdown.png) | ![](docs/images/popup-notice.png) |
+
+| 弹窗展开方向（跟随光标所在屏） | 内置默认样式 |
+|---|---|
+| ![](docs/images/placement.png) | ![](docs/images/popup-default.png) |
 
 ## 系统要求
 
@@ -34,8 +41,8 @@
 
 1. 解压 zip（保持 `EntryLens.exe`、`wco_data/`、`models/` 在同一目录）
 2. 双击 `EntryLens.exe`
-3. 打开「设置」填 API Key（DeepSeek 兼容端点；也可用环境变量 `DEEPSEEK_API_KEY`）
-4. 任意程序选中文字 → 按快捷键（默认 F8，可在主界面修改）
+3. 主窗口左侧「模型」页填 API Key（DeepSeek 兼容端点；也可用环境变量 `DEEPSEEK_API_KEY`）
+4. 任意程序选中文字 → 按快捷键（默认 F8，在「热键」页修改）
 
 > 微信 OCR 依赖 `wco_data/`（WeChatOCR.exe + mmmojo + 模型）。该目录来自腾讯客户端，
 > **不随仓库分发**，只在本机/内测包中使用；缺失时会自动改用 RapidOCR（如果可用）。
@@ -65,11 +72,13 @@ EntryLens/             WPF 工程（net8.0-windows10.0.19041.0）
   Assets/              应用图标（app.ico + 各尺寸 png + 原图）
   Helpers/             UIA 取词、剪贴板、截图、剪贴板写入
   Hooks/               鼠标钩子/触发
+  Views/               六个设置页（常规/查询页/模型/热键/历史/帮助）
   Services/            查询链、OCR 引擎、设置、日志、托盘、统计、诊断导出
+    Markdown/          Typora 主题解析与 FlowDocument 样式
     Ocr/               ITextRecognizer + 微信/RapidOCR 实现
   models/zh/           RapidOCR 中文模型（可选）
 assets/wco_data/       微信 OCR 运行时（不进仓库）
-docs/                  项目书、取词框架、上线清单、对比、预览图
+docs/                  交接文档、项目书、取词框架、路线图、预览图
 dev.bat                build / run / publish 脚本
 ```
 
@@ -82,26 +91,35 @@ dev.bat                build / run / publish 脚本
 |---|---|
 | [docs/EntryLens-交接文档.md](docs/EntryLens-交接文档.md) | **现状/构建发布/代码地图/排障/待办**（接手先看这个） |
 | [CHANGELOG.md](CHANGELOG.md) | 版本更新记录 |
-| [docs/术语查询工具-项目书.md](docs/术语查询工具-项目书.md) | 产品定位、技术选型、设计决策与逐轮改动记录 |
-| [docs/术语查询工具-客户端取词框架.md](docs/术语查询工具-客户端取词框架.md) | 取词三级链、剪贴板取词、SendInput 细节 |
-| [docs/术语查询工具-上线准备清单.md](docs/术语查询工具-上线准备清单.md) | 发内测当天逐项验收清单 |
-| [docs/术语查询工具-上线差距对比.md](docs/术语查询工具-上线差距对比.md) | 与 STranslate 的差距与优先级 |
+| [docs/EntryLens-路线图.md](docs/EntryLens-路线图.md) | 还没做的（发布形态/体验/工程）与明确不做的 |
+| [docs/EntryLens-项目书.md](docs/EntryLens-项目书.md) | 产品定位、技术选型、设计决策（§12 为 0.9.x 开发存档） |
+| [docs/EntryLens-取词框架.md](docs/EntryLens-取词框架.md) | 取词三级链、剪贴板取词、SendInput 细节 |
 | [NOTICE.md](NOTICE.md) | 第三方组件与许可 |
 
 ## 配置（`config.json`，exe 同目录）
 
 ```json
 {
+  "ConfigVersion": 2,
+  "HotKeyModifiers": 0,
+  "HotKeyVk": 119,
+  "MouseTriggerEnabled": false,
+  "MouseTriggerButtons": 2,
   "ApiEndpoint": "https://api.deepseek.com/chat/completions",
-  "ApiKey": "（留空则读环境变量 DEEPSEEK_API_KEY）",
+  "ApiKey": "",
   "TextModel": "deepseek-v4-flash",
   "MaxTokens": 400,
   "AnswerLanguage": "Chinese",
   "CustomPrompt": "",
   "ImageRecognition": "WeChatOcr",
-  "HotKeyModifiers": 0,
-  "HotKeyVk": 119,
+  "PopupWidth": 460,
+  "PopupHeight": 330,
   "PopupZoom": 135,
+  "ClickOutsideToClose": true,
+  "MarkdownTheme": "",
+  "Theme": "System",
+  "NavWidth": 232,
+  "HistoryListWidth": 310,
   "AutoStart": false,
   "StartMinimized": false
 }

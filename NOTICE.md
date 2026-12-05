@@ -31,7 +31,7 @@ EntryLens 使用以下第三方组件 / 资源。各组件版权归其作者所�
 | `libs/WeChatOcr.dll` | [ZGGSONG/WeChatOcr](https://github.com/ZGGSONG/WeChatOcr)（由 STranslate 内置插件提取） | 微信 OCR 托管壳，标注"仅学习用途"；**不要公开分发** |
 | `assets/wco_data/` | 腾讯微信客户端（经 STranslate 插件内置） | WeChatOCR.exe + mmmojo + 模型，约 60MB；**不进仓库、不公开分发**，仅本地内测使用 |
 | `EntryLens/models/zh/ch_PP-OCRv4_rec_infer.onnx`、`ppocr_keys_v1.txt` | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | 中文识别模型，Apache-2.0 |
-| `EntryLens/assets/app*.png` / `app.ico` | 本项目作者提供 | 图标素材 |
+| `EntryLens/Assets/app*.png` / `app.ico` | 本项目作者提供 | 图标素材 |
 
 ## 参考项目
 

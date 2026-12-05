@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Serilog;
 using EntryLens.Helpers;
 using EntryLens.Services.Ocr;
@@ -20,6 +21,7 @@ public sealed class CaptureCoordinator
     private readonly IQueryService _query;
     private readonly ResultPopupStack _popups;
     private readonly CaptureStatsService _stats;
+    private readonly HistoryService _history;
 
     private CancellationTokenSource? _inFlightCts;
 
@@ -37,13 +39,15 @@ public sealed class CaptureCoordinator
         ImageTextService imageText,
         IQueryService query,
         ResultPopupStack popups,
-        CaptureStatsService stats)
+        CaptureStatsService stats,
+        HistoryService history)
     {
         _pipeline = pipeline;
         _imageText = imageText;
         _query = query;
         _popups = popups;
         _stats = stats;
+        _history = history;
     }
 
     /// <summary>状态文案变化（供主窗口状态栏显示）。</summary>
@@ -88,6 +92,8 @@ public sealed class CaptureCoordinator
         {
             string? text = null;
             var source = CaptureSource.Uia;
+            // 历史记录里的来源标签（比 CaptureSource 多一个「弹窗续查」）
+            var sourceLabel = "Uia";
             var captureMs = 0L;
             var lowQuality = false;
 
@@ -97,6 +103,7 @@ public sealed class CaptureCoordinator
             {
                 text = nestedSelection;
                 captureMs = 0;
+                sourceLabel = "Popup";
                 Log.Information("从结果弹窗选区取词：{Len} 字 预览={Preview}",
                     text.Length, Preview(text));
                 SetStatus("已取到弹窗里选中的内容");
@@ -107,6 +114,7 @@ public sealed class CaptureCoordinator
                 var result = await _pipeline.CaptureAsync(timeoutMs: 500, ct);
                 text = result.HasText ? result.Text : null;
                 source = result.Source;
+                sourceLabel = result.Source.ToString();
                 captureMs = result.ElapsedMs;
 
                 Log.Information("取词结果：来源={Source} 有文本={HasText} 长度={Len} 耗时={Ms}ms",
@@ -150,6 +158,7 @@ public sealed class CaptureCoordinator
 
                     text = ocr.Text!;
                     source = CaptureSource.Ocr;
+                    sourceLabel = "Ocr";
                     captureMs = sw.ElapsedMilliseconds;
                     lowQuality = ocr.LowQuality;
 
@@ -168,7 +177,7 @@ public sealed class CaptureCoordinator
             }
 
             // ④ 新开一个弹窗做流式查询（旧弹窗保留，形成嵌套栈）
-            var firstTokenMs = await QueryAndShowAsync(text, ct, lowQuality);
+            var firstTokenMs = await QueryAndShowAsync(text, ct, lowQuality, sourceLabel: sourceLabel);
 
             _stats.Record(new CaptureRecord(
                 DateTime.Now, source, captureMs, true, text.Length, firstTokenMs));
@@ -198,7 +207,35 @@ public sealed class CaptureCoordinator
 
         try
         {
-            await QueryAndShowAsync(text, ct, existingPopup: popup);
+            await QueryAndShowAsync(text, ct, existingPopup: popup, sourceLabel: "Popup");
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("已取消");
+        }
+        catch (Exception ex)
+        {
+            ReportError(ex);
+        }
+    }
+
+    /// <summary>
+    /// 从历史记录里重新查一条：不取词，直接在鼠标旁弹一个新窗口。
+    /// 走和正常查询完全相同的链路（词典优先 / 缓存 / 流式渲染）。
+    /// </summary>
+    public async Task RequeryAsync(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        var ct = BeginNewRequest().Token;
+        _anchor = null;   // 用当前鼠标位置
+
+        Log.Information("从历史记录重新查询：{Preview}", Preview(text));
+
+        try
+        {
+            await QueryAndShowAsync(text, ct, sourceLabel: "History");
         }
         catch (OperationCanceledException)
         {
@@ -220,9 +257,12 @@ public sealed class CaptureCoordinator
     /// <summary>执行查询并渲染，返回首字延迟（毫秒）。</summary>
     private async Task<long?> QueryAndShowAsync(
         string text, CancellationToken ct, bool lowQuality = false,
-        ResultPopupWindow? existingPopup = null)
+        ResultPopupWindow? existingPopup = null, string sourceLabel = "")
     {
         var sw = Stopwatch.StartNew();
+
+        // 前台进程名要在弹窗抢焦点之前取，否则拿到的就是自己
+        var sourceApp = TextCapturePipeline.ForegroundProcessName();
 
         ResultPopupWindow popup;
         if (existingPopup is null || existingPopup.IsClosed)
@@ -243,6 +283,8 @@ public sealed class CaptureCoordinator
         }
 
         long? firstTokenMs = null;
+        var answer = new StringBuilder();
+
         await foreach (var chunk in _query.QueryStreamAsync(text, ct))
         {
             if (popup.IsClosed)
@@ -257,6 +299,8 @@ public sealed class CaptureCoordinator
                 SetStatus("正在生成回答…");
                 Log.Information("首字延迟 {Ms}ms", firstTokenMs);
             }
+
+            answer.Append(chunk);
             popup.AppendAnswer(chunk);
         }
 
@@ -267,6 +311,14 @@ public sealed class CaptureCoordinator
         SetStatus("回答完成");
         Log.Information("查询完成：总 {Total}ms 首字 {First}ms",
             sw.ElapsedMilliseconds, firstTokenMs ?? 0);
+
+        // 历史：只记真正拿到内容的（取消/失败不留垃圾记录）。
+        // 走后台线程，SQLite 写盘不占查询链路的收尾时间。
+        if (answer.Length > 0 && !ct.IsCancellationRequested)
+        {
+            var snapshot = (Query: text, Answer: answer.ToString(), Source: sourceLabel, App: sourceApp);
+            _ = Task.Run(() => _history.Add(snapshot.Query, snapshot.Answer, snapshot.Source, snapshot.App));
+        }
 
         return firstTokenMs;
     }

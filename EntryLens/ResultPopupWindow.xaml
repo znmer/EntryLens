@@ -12,7 +12,7 @@
         <Style x:Key="TitleButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Foreground" Value="#666666"/>
+            <Setter Property="Foreground" Value="{DynamicResource El.PopupButtonFg}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="8,3"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -25,10 +25,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#11000000"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource El.PopupHover}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#22000000"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource El.PopupHoverPressed}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -40,7 +40,7 @@
     <!-- 外层圆角壳：窗口 8px 外边距留给阴影；内部所有元素都不贴到圆角上，
          避免出现「圆角边框里套一个直角色块」的错位观感。 -->
     <Border x:Name="Chrome" Margin="8" CornerRadius="10"
-            Background="#FAFFFFFF" BorderBrush="#26000000" BorderThickness="1">
+            Background="{DynamicResource El.PopupBg}" BorderBrush="{DynamicResource El.PopupBorder}" BorderThickness="1">
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.28" Color="#000000"/>
         </Border.Effect>
@@ -68,9 +68,9 @@
                         MouseLeftButtonUp="DragBar_MouseLeftButtonUp"
                         MouseLeave="DragBar_MouseLeave">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                        <TextBlock Text="⣿" FontSize="12" Foreground="#B5B5B5"
+                        <TextBlock Text="⣿" FontSize="12" Foreground="{DynamicResource El.PopupMuted}"
                                    VerticalAlignment="Center" Margin="0,0,7,0"/>
-                        <TextBlock Text="EntryLens" FontSize="12" Foreground="#8A8A8A"
+                        <TextBlock Text="EntryLens" FontSize="12" Foreground="{DynamicResource El.PopupMuted}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
                 </Border>
@@ -88,17 +88,17 @@
 
                 <!-- 顶栏底部分隔线（不在圆角区域，不会破坏圆角） -->
                 <Border Grid.ColumnSpan="2" Height="1" VerticalAlignment="Bottom"
-                        Background="#0F000000" IsHitTestVisible="False"/>
+                        Background="{DynamicResource El.PopupDivider}" IsHitTestVisible="False"/>
             </Grid>
 
             <!-- ===== 原文回显区（点击即可切换为编辑框，省一个「编辑」按钮） ===== -->
-            <Border x:Name="SourceBox" Grid.Row="1" Background="#F3F4F6" CornerRadius="6"
+            <Border x:Name="SourceBox" Grid.Row="1" Background="{DynamicResource El.PopupSourceBg}" CornerRadius="6"
                     Padding="10,8" Margin="12,10,12,6"
                     Cursor="IBeam" ToolTip="点击可修改识别到的文字并重新查询"
                     MouseLeftButtonUp="SourceBox_MouseLeftButtonUp">
                 <Grid>
                     <TextBlock x:Name="SourceText" TextWrapping="Wrap" FontSize="13"
-                               Foreground="#555555" MaxHeight="80"/>
+                               Foreground="{DynamicResource El.PopupSourceFg}" MaxHeight="80"/>
                     <TextBox x:Name="SourceEditor" Visibility="Collapsed"
                              FontSize="13" TextWrapping="Wrap" MaxHeight="100"
                              VerticalScrollBarVisibility="Auto" AcceptsReturn="False"
@@ -119,28 +119,25 @@
 
             <!-- ===== 回答区：Markdown 渲染（流式追加，去抖重排） ===== -->
             <Grid Grid.Row="3" Margin="0,2,0,6">
+                <!-- 字体/字号/颜色由 MarkdownThemeApplier 在运行时套（见 ResultPopupWindow.xaml.cs） -->
                 <mdx:MarkdownScrollViewer x:Name="AnswerViewer"
                                           Margin="10,0,8,0"
                                           Padding="0"
                                           BorderThickness="0"
                                           Background="Transparent"
-                                          Foreground="#232323"
-                                          FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
-                                          FontSize="12"
                                           IsToolBarVisible="False"
                                           IsSelectionEnabled="True"
                                           VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          MarkdownStyle="{x:Static mdx:MarkdownStyle.Compact}"/>
+                                          HorizontalScrollBarVisibility="Disabled"/>
 
                 <TextBlock x:Name="NoticeText" Visibility="Collapsed" TextWrapping="Wrap"
                            Margin="14,0,14,10" FontSize="14" LineHeight="23"
-                           Foreground="#8A6D3B"/>
+                           Foreground="{DynamicResource El.PopupNoticeFg}"/>
 
                 <!-- 首字到达前的占位，避免打开弹窗看到一片空白 -->
                 <TextBlock x:Name="LoadingText" Text="正在查询…" TextWrapping="Wrap"
                            Margin="14,0,14,10" FontSize="13"
-                           Foreground="#9A9A9A"/>
+                           Foreground="{DynamicResource El.PopupMuted}"/>
 
                 <!-- 右下角缩放把手（拖动改变弹窗大小，松手记忆到配置） -->
                 <Thumb x:Name="ResizeGrip" Width="18" Height="18"
@@ -151,7 +148,7 @@
                     <Thumb.Template>
                         <ControlTemplate TargetType="Thumb">
                             <Grid Background="Transparent">
-                                <Path Stroke="#B0B0B0" StrokeThickness="1.2"
+                                <Path Stroke="{DynamicResource El.PopupMuted}" StrokeThickness="1.2"
                                       Data="M 3,15 L 15,3 M 7,15 L 15,7 M 11,15 L 15,11"/>
                             </Grid>
                         </ControlTemplate>

@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-05
 > 本文件给"下一个接手这个项目的人"（或几个月后的自己）用：现状、怎么跑、代码在哪、坑在哪、还欠什么。
-> 产品设计/面试向的完整叙述在 [术语查询工具-项目书.md](术语查询工具-项目书.md)，本文只讲**操作和现状**。
+> 产品设计/面试向的完整叙述在 [EntryLens-项目书.md](EntryLens-项目书.md)，本文只讲**操作和现状**；未完成项见 [EntryLens-路线图.md](EntryLens-路线图.md)。
 
 ## 1. 一句话 & 坐标
 
@@ -10,7 +10,7 @@
 - 仓库：https://github.com/znmer/EntryLens （**私有**），默认分支 `main`。
 - 本地目录：`D:\Workspace\WorkBuddy_Workspace\EntryLens`（2026-12-05 从 `术语查询工具` 改名）。
 - 作者/版权：`ZNmer` / `© 2026 ZNmer`，exe 元数据在 `EntryLens/EntryLens.csproj`。
-- 当前版本：代码 **0.9.4**（本地提交 `7e87d32`，**未推送**）；对外发布 **0.9.3**（远端 main `9c2c3d0`，GitHub Release `v0.9.3`）。
+- 当前版本：代码 **0.11.1**（本地构建，**未推送**）；对外发布 **0.9.3**（远端 main `9c2c3d0`，GitHub Release `v0.9.3`）。0.9.4~0.11.1 的改动都还在本地未提交。
 - 形态：绿色单文件 exe + `wco_data/` + `models/`，解压即用，无需安装 .NET。
 
 ## 2. 现在怎么跑（本机）
@@ -30,6 +30,8 @@ dotnet run --project EntryLens
 - 日志：`%LocalAppData%\EntryLens\logs\app-YYYYMMDD.log`（按天滚动，留 7 天）。
 - 词库/统计/自检图：也在 `%LocalAppData%\EntryLens`。
 - 模板配置：仓库根 `config.sample.json`（空 Key，分发包用它）。
+- **调试产物路径**：`EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.exe`（TFM 是 net8.0-windows10.0.19041.0）。别在 `net8.0-windows` 之类的旧目录里找——那里可能有改名前的残留 exe，会跑到旧代码。**交付/自检一律用 `publish\EntryLens.exe`**。
+- **自检必须在沙盒外跑**：exe 要写 `%LocalAppData%`，在受限环境里会被静默杀掉（exit=1、无日志）。
 - 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `EntryLens` 值 = `"<exe路径>" --autostart`。
 
 ## 3. 构建 / 发布
@@ -54,7 +56,8 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 
 - `publish\` 里必须同时存在 `EntryLens.exe`、`wco_data\`、`models\`；只拷 exe 会导致微信 OCR/RapidOCR 缺组件。
 - `publish\config.json` 不会被 publish 覆盖（不是项目内容），发布前确认它保留着用户配置；做分发包时换成空 Key 的 `config.sample.json`。
-- 发布包结构（`dist\EntryLens-x.y.z-win64\`）：`EntryLens.exe` + `wco_data\` + `models\` + `config.json`（空 Key）+ `README.txt`，压缩后约 139.8MB。
+- 发布包结构（`dist\EntryLens-x.y.z-win64\`）：`EntryLens.exe` + `wco_data\` + `models\` + `config.json`（空 Key）+ `README.txt`，压缩后约 140MB。
+- 发布前先 `Stop-Process -Name EntryLens`，否则覆盖 exe 会失败（文件被占用）。
 - 打包 & 校验：`Compress-Archive` 后 `Get-FileHash -Algorithm SHA256`，SHA 写进 Release 说明。
 
 ## 4. 代码地图
@@ -63,16 +66,30 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 EntryLens.sln
 EntryLens/
   App.xaml(.cs)              DI 装配、单实例、启动流程、--selftest / --uitest
-  MainWindow.xaml(.cs)       控制面板：热键/鼠标键、状态、设置入口、托盘生命周期
-  SettingsWindow.xaml(.cs)   设置页：接口/图片识别/回答/外观/启动/关于
+                             App.xaml 里放全站排版资源（PageTitle / SettingsCard / NavItemStyle）
+  MainWindow.xaml(.cs)       一体化外壳：左标签栏 + 右侧页面切换；主题/热键/鼠标钩子在这里应用
+  Views/                     六个内容页（Transient，由 MainWindow 缓存复用）
+    GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序目录
+    PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭开关、Markdown 主题与预览
+    ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词（失焦保存）
+    HotkeyPage.*             热键：键盘组合键、鼠标触发
+    HistoryPage.*            历史：列表 + 搜索 + Markdown 详情 + 重查/复制/删除/清空
+    HelpPage.*               帮助：四步上手、常见问题、关于
   HotKeyCaptureWindow.*      快捷键捕获对话框（Alt 的 Key.System 坑在此）
   ScreenCaptureWindow.*      全屏透明框选：提示条、十字光标、选区尺寸、GDI 截屏
   ResultPopupWindow.*        不抢焦点结果弹窗：Markdown 流式渲染、拖动/缩放/复制/点击原文编辑
   Services/
+    Markdown/                 Typora 主题 → Markdown 排版
+      TyporaThemeParser.cs    只认排版相关规则的迷你 CSS 解析器（颜色/字体/标题 em）
+      MarkdownThemeCatalog.cs 扫描 %APPDATA%\Typora\themes 与 themes\，按修改时间缓存
+      MarkdownThemeApplier.cs 生成 FlowDocument 样式 + 按 Tag 后处理（Heading*/CodeSpan/Blockquote/CodeBlock）
+      MarkdownTheme.cs        主题模型 + 弹窗外壳配色
     ResultPopupStack.cs      弹窗栈：级联叠层、逐层关闭、最上层选区续查
-    CaptureCoordinator.cs    取词→(截图 OCR)→查询→弹窗 的编排；嵌套查询入口
+    CaptureCoordinator.cs    取词→(截图 OCR)→查询→弹窗 的编排；嵌套查询 + 历史写入
+    HistoryService.cs        查询历史（SQLite，%LocalAppData%\EntryLens\history.db，保留 500 条）
     ImageTextService.cs      截图 → 选定 OCR 引擎（不可用自动换另一个）
     Ocr/                     ITextRecognizer + WeChatOcr / RapidOcr + OcrOutcome
+    IQueryService.cs         查询接口（调用方只认它；实现链见下三行）
     DeepSeekQueryService.cs  OpenAI 兼容流式接口 + 系统提示词（语言/自定义提示词）
     CachedQueryService.cs    LRU 缓存装饰器
     DictionaryQueryService.cs 内置/本地词典优先
@@ -89,7 +106,8 @@ EntryLens/
     ...
   Assets/                    图标（app.ico + 各尺寸 png + 原图）
   models/zh/                 RapidOCR 中文模型（可选，不随源码提交）
-  Hooks/                     鼠标中键/侧键触发
+  Hooks/
+    MouseTriggerService.cs   鼠标中键/侧键触发（基于 MouseKeyHook，自带按钮语义）
 assets/wco_data/             微信 OCR 运行时（60MB，不进仓库，仅内测包）
 libs/WeChatOcr.dll           微信 OCR 托管壳（源码仓库保留以便编译）
 docs/                        项目书、取词框架、上线清单、差距对比、本文档、预览图
@@ -108,6 +126,10 @@ dev.bat                      build / run / publish 快捷脚本
 5. **识别引擎**：只剩微信 OCR（默认）/ RapidOCR。系统 OCR、视觉模型已在 0.9.3 移除；`ImageRecognitionMode` 旧枚举值只为兼容老配置，`AppSettings.Load()` 会统一迁移到 `WeChatOcr`。
 6. **热键**：NHotkey 注册。捕获对话框里 Alt 组合键必须走 `e.SystemKey`（`e.Key==Key.System` 时真实键在 SystemKey），换算逻辑抽在 `HotKeyCaptureLogic.TryCapture`。
 7. **单实例**：`Local\EntryLens.SingleInstance` Mutex + `FindWindow("EntryLens")` + 自定义消息 `EntryLens.ShowWindow` 唤醒已有实例。
+8. **界面结构（0.10.0 起）**：只有一个窗口（`MainWindow` 外壳），左侧 `ListBox` 当标签栏、右侧 `ContentControl` 放页面。页面是 `UserControl`（`Views/`），由 DI 以 Transient 注册、`MainWindow` 用字典缓存复用（历史页要保留选中项）。页面**只改配置并触发 `SettingsChanged`**，主题/热键/鼠标钩子的重新应用统一在 `MainWindow.ApplyAll()` 里做——不要在各页面里自己注册热键。
+   外壳是**三列**：`NavColumn`（默认 232，Min 180 / Max 420）+ 7px 分割列 + 内容列。分割列里 1px 线贴左（与色差缝对齐）+ 透明 `GridSplitter`；`GridSplitter` 必须直接挂在被它调整的那个 Grid 上，套嵌套 Grid 会「能按能捕获但拖不动」。宽度松手写 `NavWidth`。
+9. **保存策略**：没有「保存」按钮。开关/下拉即时写盘；文本框失焦校验后写盘，非法值回滚并提示。新增设置项时记得在写盘处清 `IMemoryCache`（换模型/Key/提示词会让旧答案失效）。
+10. **历史**：`CaptureCoordinator.QueryAndShowAsync` 在流结束时把「查询词 + 完整答案 + 来源 + 前台进程名」交给 `HistoryService.Add`（后台线程）。只记有内容的回答，取消/失败不留记录。
 
 ## 6. config.json 字段
 
@@ -125,6 +147,10 @@ dev.bat                      build / run / publish 快捷脚本
 | `ImageRecognition` | `WeChatOcr` | `WeChatOcr` / `RapidOcr` |
 | `PopupWidth` / `PopupHeight` | 460 / 330 | 弹窗尺寸（拖右下角自动记忆） |
 | `PopupZoom` | 135 | 弹窗正文缩放百分比（小110/标准135/大160） |
+| `ClickOutsideToClose` | true | 点查询页外面是否自动关闭（false 时只能点 ✕） |
+| `MarkdownTheme` | "" | Markdown 主题 id（Typora css 文件名）；空 = 内置默认，跟随深浅色 |
+| `Theme` | `System` | 界面主题：`System` / `Light` / `Dark` |
+| `NavWidth` | 232 | 主界面左侧标签栏宽度（拖分割条后记忆，180~420，越界回落 232） |
 | `AutoStart` / `StartMinimized` | false / false | 开机自启 / 自启后进托盘 |
 
 ## 7. 验证与排障
@@ -135,11 +161,12 @@ EntryLens.exe --selftest
 
 # UI 自检：渲染 PNG 到 %LocalAppData%\EntryLens\uitest-*.png，并验证
 #   截图窗 OS 级命中 + 模拟框选、弹窗定位、复制、诊断导出、
-#   弹窗栈 3→2→1→0、Alt 组合键捕获/注册、主窗口与设置页渲染、点击原文编辑
+#   弹窗栈 3→2→1→0、Alt 组合键捕获/注册、主窗口六页渲染、点击原文编辑、
+#   分割线位置（应等于标签栏宽度）、分割条真实拖动（SendInput 模拟按下→拖动→松开）
 EntryLens.exe --uitest
 ```
 
-关键日志关键字：`可点击=true`、`在屏内=true`、`Alt+Q=true`、`关闭三层后剩余=0`、`L1 UIA：命中`、`L2 剪贴板：命中`。
+关键日志关键字：`可点击=true`、`在屏内=true`、`Alt+Q=true`、`关闭三层后剩余=0`、`L1 UIA：命中`、`L2 剪贴板：命中`、`分割线 X=232.0`、`分割条拖动：232 → 304 … 可拖动`。
 
 常见问题：
 
@@ -167,13 +194,12 @@ EntryLens.exe --uitest
 
 ## 9. 已知问题 / 技术债 / 待办
 
-- **取词"选了词直接进截图"未复现**：日志显示 L1 UIA + L2 剪贴板都真空，0.9.4 已加 UIA 重试、剪贴板等修饰键松开 + 重试、日志打印前台进程。若再出现，让用户提供日志里的 `前台进程=...`，重点怀疑：管理员权限窗口、受保护窗口、前台窗口并非用户以为的那个。
-- **0.9.4 未推送**：远端 Release 最新仍 v0.9.3；本地 `dist` 也只有 0.9.3 的 zip。下次重大改动一起推。
-- **无 LICENSE / 微信 OCR 授权风险**：`libs/WeChatOcr.dll` + `assets/wco_data/` 来自腾讯客户端（上游标注"仅学习用途"）。仓库保持私有、内测群发没问题；若要公开，需删掉微信 OCR 链路或改条件编译，只保留 RapidOCR（Apache-2.0 可分发）。
-- **无安装包/自动更新/代码签名**：内测阶段用绿色 zip，杀软可能误报。后续可考虑 Velopack（项目书里选过它）。
-- **性能基线未实测**：项目书 §7 的冷启动/取词 P95/OCR P95/首字延迟等数字还没回填（原取词统计面板已按用户要求从 UI 删除，埋点仍在 `CaptureStatsService`/日志里）。
-- **文档文件名仍是 `术语查询工具-*.md`**：只改了项目目录名，文档文件未改名。
-- **`docs/术语查询工具-项目书.md` §12.5/12.6 是历史设计记录**，已被 §12.12（0.9.3 识别方式收敛）取代，阅读时注意时间线。
+- **取词"选了词直接进截图"未复现**：日志显示 L1 UIA + L2 剪贴板都真空（0.9.4 已加 UIA 重试、剪贴板等修饰键松开 + 重试、前台进程日志）。若再出现，让用户提供 `前台进程=...` 那行，重点怀疑：管理员窗口、受保护窗口、前台窗口并非用户以为的那个。
+- **0.9.4 ~ 0.11.1 全部未提交/未推送**：远端 main 仍是 `9c2c3d0`（0.9.4 前），Release 最新 v0.9.3。用户要求"小改不推、攒大改再推"，下次一起推。
+- **无 LICENSE / 微信 OCR 授权风险**：`libs/WeChatOcr.dll` + `assets/wco_data/` 来自腾讯客户端（上游标注"仅学习用途"）。私有仓库 + 内测群发没问题；公开需删该链路或条件编译，只留 RapidOCR。
+- **无安装包/自动更新/代码签名**、**性能基线未实测**、**设置深度不足**、**无单元测试** —— 详见 [路线图](EntryLens-路线图.md)。
+- **文档与实现的一处长期偏差**：早期框架写了"鼠标拖拽手势自动触发"，实际只有快捷键 + 鼠标中键/侧键；现已在 [取词框架](EntryLens-取词框架.md) 顶部标注，若实现需重写 `Hooks/`。
+- **`docs/EntryLens-项目书.md` §12 是 0.9.x 历史存档**（§12.5/12.6 已被 0.9.3 的识别方式收敛取代），0.9.4 之后的改动看 CHANGELOG，不要拿 §12 当现状。
 
 ## 10. 文档地图 & 更新记录写在哪
 
@@ -181,20 +207,19 @@ EntryLens.exe --uitest
 |---|---|---|
 | `README.md` | 功能、系统要求、构建、配置、隐私、已知限制 | 使用者/面试官 |
 | `CHANGELOG.md` | **版本更新记录（每次发版写这里）** | 所有人 |
-| `docs/术语查询工具-项目书.md` | 定位/选型/设计决策 + **§12 每一轮改动的详细记录**（含踩坑） | 深挖设计 |
-| `docs/术语查询工具-客户端取词框架.md` | 取词三级链、剪贴板取词、SendInput 坑 | 改取词代码前必读 |
-| `docs/术语查询工具-上线准备清单.md` | 发内测当天逐项验收清单 | 发版前 |
-| `docs/术语查询工具-上线差距对比.md` | 与 STranslate 的差距、下一步优先级 | 规划 |
+| `docs/EntryLens-项目书.md` | 定位/选型/设计决策 + §12（0.9.x 逐轮记录，历史存档） | 深挖设计 |
+| `docs/EntryLens-取词框架.md` | 取词三级链、剪贴板取词、SendInput 坑（含"已实现/未实现"校对） | 改取词代码前必读 |
+| `docs/EntryLens-路线图.md` | 未完成项（发布形态/体验/工程）+ 明确不做 | 规划 |
 | `docs/EntryLens-交接文档.md` | **本文档**：现状/命令/代码地图/待办 | 接手第一小时 |
 | `NOTICE.md` | 第三方组件与许可说明 | 发布前 |
 | `config.sample.json` | 空 Key 配置模板 | 打包 |
 
-**更新记录约定**：对外版本记 `CHANGELOG.md`（一节一个版本，写用户能感知的变化）；设计/踩坑的细节追加到项目书 §12.x（有日期与"为什么"）；日常开发流水记在工作区 `.workbuddy/memory/`（**不在仓库里**，属于开发机本地笔记，不随项目交接）。
+**更新记录约定**：对外版本记 `CHANGELOG.md`（一节一个版本，写用户能感知的变化）；设计决策与理由进 [项目书](EntryLens-项目书.md)（§12 是 0.9.x 存档，别往后追加）；实现细节、坑、约定进本文 §5；未完成项进 [路线图](EntryLens-路线图.md)；日常开发流水记在工作区 `.workbuddy/memory/`（**不在仓库里**，不随项目交接）。
 
 ## 11. 接手第一小时建议
 
 1. 按 §2 跑起来 `publish\EntryLens.exe`，随便划词/截图各试一次。
 2. 跑 `--selftest` 和 `--uitest`，看 `%LocalAppData%\EntryLens\logs\app-*.log` 与 `uitest-*.png` 是否都正常。
-3. 读 `docs/术语查询工具-客户端取词框架.md` + 项目书 §12.7~12.12（近几轮体验修）。
+3. 读 [取词框架](EntryLens-取词框架.md)；项目书 §12 只到 0.9.3，之后看 CHANGELOG。
 4. 看 `git log --oneline -8` 和 CHANGELOG 顶部，理解最近发了什么、还有哪些没推。
 5. 确认 `publish\config.json` 里 Key 是否有效（或在设置里填自己的），否则 AI 查询会失败。

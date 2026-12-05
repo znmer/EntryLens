@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Serilog;
 using EntryLens.Helpers;
 using EntryLens.Services;
+using EntryLens.Services.Markdown;
 
 namespace EntryLens;
 
@@ -55,6 +56,8 @@ public partial class ResultPopupWindow : Window
     private ScrollViewer? _answerScroll;
 
     private readonly AppSettings _settings;
+    private readonly MarkdownThemeApplier _themes;
+    private readonly MarkdownTheme _theme;
 
     /// <summary>所属弹窗栈（嵌套查询用）；单测/独立使用时为 null。</summary>
     public ResultPopupStack? Manager { get; set; }
@@ -65,11 +68,19 @@ public partial class ResultPopupWindow : Window
     /// <summary>用户在弹窗里改完识别文本后要求重查。</summary>
     public event Action<string>? RetryRequested;
 
-    public ResultPopupWindow(AppSettings settings)
+    public ResultPopupWindow(AppSettings settings, MarkdownThemeApplier themes)
     {
         _settings = settings;
+        _themes = themes;
+        _theme = themes.CurrentTheme;
 
         InitializeComponent();
+
+        // 主题画刷（顶栏、原文框、边框、按钮）先并进窗口资源，XAML 里的 DynamicResource 会立刻换色
+        Resources.MergedDictionaries.Add(_theme.CreatePopupPalette());
+
+        // Markdown 排版：以 MdXaml Compact 为基底，再叠主题的字体/颜色
+        AnswerViewer.MarkdownStyle = _themes.GetDocumentStyle(_theme);
 
         // MdXaml 的 Compact 样式把正文/标题字号写死（正文12、H1 16、H2 14…），
         // 单独改 Viewer.FontSize 无效、直接改 Document.FontSize 又会让标题失去层级，
@@ -214,7 +225,7 @@ public partial class ResultPopupWindow : Window
     /// </summary>
     private void InstallClickAwayHook()
     {
-        if (_clickHook != 0)
+        if (_clickHook != 0 || !_settings.ClickOutsideToClose)
             return;
 
         _clickProc = ClickHookProc;
@@ -517,7 +528,11 @@ public partial class ResultPopupWindow : Window
         {
             AnswerViewer.Markdown = _answer.ToString();
             if (AnswerViewer.Document is { } doc)
+            {
                 doc.PagePadding = new Thickness(0);
+                // 每次重排都是新文档，主题颜色要重新压上去（幂等，几百毫秒才跑一次）
+                _themes.ApplyToDocument(doc, _theme);
+            }
 
             Log.Debug("Markdown 渲染：Zoom={Zoom:F2} DocumentFont={Font}",
                 AnswerViewer.Zoom, AnswerViewer.Document?.FontSize ?? 0);

@@ -1,6 +1,12 @@
-# 术语查询工具 · 客户端层「文本获取」核心框架
+# EntryLens · 客户端层「文本获取」核心框架
 
-> 状态：框架定稿（待编码） ｜ 参考实现：STranslate 2.0.12（MIT）
+> 状态：**已实现并稳定运行**（0.9 起）｜ 参考实现：STranslate 2.0.12（MIT）
+>
+> 落地现状（2026-12-05 校对）：
+> - 三级降级链按本文实现（`Helpers/TextCapturePipeline.cs` + `ClipboardHelper` + `ScreenCaptureWindow`）。
+> - 触发方式只做了**快捷键 + 鼠标中键/侧键**；本文提到的「鼠标拖拽 / IBeam 光标手势自动触发」**未实现**（`MouseHookService` 在 0.11.1 随死代码清理删除）。
+> - OCR 由「多种引擎并选」收敛为 **微信 OCR（默认）+ RapidOCR（备选）**，系统 OCR / 视觉模型两条链已在 0.9.3 移除。
+>
 > 本文只覆盖客户端层的「文本获取」子系统，不涉及 AI 编排、弹窗渲染、服务端 Agent。
 
 ---
@@ -52,9 +58,9 @@
 ### 3.1 分层结构
 
 ```
-Hooks/                        # Win32 全局钩子 + 手势识别（移用 STranslate）
-  MouseHookService.cs         #   WH_MOUSE_LL 钩子，专用消息线程
-  MouseSelectionGestureDetector.cs  # 拖拽/双击 + IBeam 光标判定
+Hooks/                        # 鼠标触发（实际只实现了中键/侧键）
+  MouseTriggerService.cs      #   MouseKeyHook 封装；按钮直出，不解析 MSLLHOOKSTRUCT
+  （MouseHookService / 手势识别：仅设计，未实现；0.11.1 已作为死代码删除）
 Helpers/                      # 取词底座（移用 STranslate）
   UiaTextReader.cs            #   UIA TextPattern 读选区（MTA 线程池）
   ClipboardHelper.cs          #   SendCtrlCV + 序列号轮询 + 忽略标记
@@ -67,8 +73,8 @@ Core/
 
 | 文件 | 移用自 | 改动 |
 |---|---|---|
-| `MouseHookService` | STranslate `Services/MouseHookService.cs` | 仅改命名空间与日志接口 |
-| `MouseSelectionGestureDetector` | 同上（内部类） | 原样保留 |
+| ~~`MouseHookService`~~ | STranslate `Services/MouseHookService.cs` | **未接入**：实际触发走 `MouseTriggerService`，手势自动触发没做 |
+| ~~`MouseSelectionGestureDetector`~~ | 同上（内部类） | **未接入**，随 MouseHookService 一起删除 |
 | `UiaTextReader` | STranslate `Helpers/UiaTextReader.cs` | 原样保留（依赖 `System.Windows.Automation`，需在 csproj 启用 WPF） |
 | `ClipboardHelper` | STranslate `Helpers/ClipboardHelper.cs` | 原样保留（依赖 CsWin32 生成的 `Windows.Win32`） |
 

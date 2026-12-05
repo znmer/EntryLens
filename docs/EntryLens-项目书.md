@@ -1,8 +1,9 @@
 # EntryLens · 项目书
 
-> 产品名：**EntryLens**（纯英文名，0.9.0 起启用；工程名/命名空间仍为 TermQueryTool，exe 已改名 `EntryLens.exe`）
+> 产品名：**EntryLens**（纯英文名，0.9.0 起启用；工程名/命名空间自 0.9.1 起也已统一为 `EntryLens`，exe 为 `EntryLens.exe`）
 > 定位：桌面端 AI 划词查询工具——查的不只是术语，而是任意"词条"（单词/术语/缩写/报错/代码片段），兼作 WMS 业务 Agent 的桌面入口
-> 状态：0.9 内测准备中 ｜ 技术栈：.NET 8 / WPF
+> 状态：0.11.x 内测（自用 + 小范围）｜技术栈：.NET 8 / WPF
+> 本文记录**产品定位与设计决策**；版本更新以 [CHANGELOG](../CHANGELOG.md) 为准。
 
 ---
 
@@ -112,20 +113,21 @@ L1 返回空字符串时，系统无法区分「用户真的没选中」和「�
 
 ## 5. 技术选型
 
-| 模块 | 选型 | 说明 |
+| 模块 | 实际选型 | 与原立项的差异 |
 |---|---|---|
-| 框架 | .NET 8 + WPF | UIA/COM/钩子/DPI 一等公民，托盘常驻、体积小、冷启动快 |
-| UIA 取词 | FlaUI.UIA3 | TextPattern 封装，事实标准 |
-| Win32 互操作 | Microsoft.Windows.CsWin32 | 源生成器，免手写 DllImport |
-| 剪贴板 | 自写 IDataObject 快照还原 + CsWin32 | 还原需快照，TextCopy 不够 |
-| 全局钩子 | SharpHook | 键鼠钩子 + 输入模拟 |
-| 托盘 | H.NotifyIcon.Wpf | 维护活跃 |
-| UI 控件 | WPF-UI (lepoco) | Fluent 风格 |
-| Markdown 渲染 | MdXaml（Markdown→FlowDocument，WPF 专用） | 已接入：标题/列表/表格/代码块/引用，流式去抖重排 |
-| OCR | 可自选：微信 OCR / RapidOCR / Windows.Media.Ocr / 视觉模型 | 统一 `ITextRecognizer` 抽象，设置页切换（详见第 13 节） |
-| AI 抽象 | Microsoft.Extensions.AI | IChatClient 统一，本地/云端一行切换 |
-| 本地词典 | ECDICT + SQLite | 76 万词条，1 ms 命中 |
-| 打包更新 | Velopack | 安装包 + 自动更新 |
+| 框架 | .NET 8 + WPF | — |
+| UIA 取词 | 自写 `UiaTextReader`（COM UIAutomation + CsWin32 生成接口） | 原计划 FlaUI.UIA3；为了少一个依赖、少一层封装改成直连（Chrome 懒加载重试也自己控） |
+| Win32 互操作 | Microsoft.Windows.CsWin32 | — |
+| 剪贴板取词 | 自写：SendInput Ctrl+C + 剪贴板序列号判定 + "忽略标记"防污染 | 原计划"快照还原"；实际按 STranslate 方案改成加标记，无竞态 |
+| 全局热键 | NHotkey.Wpf | 原计划 SharpHook |
+| 鼠标触发 | MouseKeyHook（中键/侧键） | 同上；未做"拖选手势自动触发" |
+| 托盘 | Hardcodet.NotifyIcon.Wpf | 原计划 H.NotifyIcon.Wpf |
+| UI 控件 | WPF-UI (lepoco) 4.3 | — |
+| Markdown 渲染 | MdXaml 1.27（Markdown→FlowDocument）+ 自写 Typora CSS 解析 | — |
+| OCR | 微信 OCR（默认）/ RapidOCR（备选），统一 `ITextRecognizer` | 原计划四引擎；系统 OCR 与视觉模型实测不如微信 OCR，0.9.3 移除 |
+| AI 抽象 | 自写 `IQueryService` + 装饰器链 | 原计划 Microsoft.Extensions.AI，为省一个重包自写等价接口 |
+| 本地词典 | SQLite + 内置几十条兜底词条（表结构对齐 ECDICT，可自行替换 official `stardict.db` 升级到 76 万条） | 未打包完整 ECDICT（体积/许可） |
+| 打包更新 | 绿色单文件 zip（自包含 exe + `wco_data` + `models`） | 原计划 Velopack，内测阶段没做安装包 |
 
 ---
 
@@ -141,7 +143,7 @@ L1 返回空字符串时，系统无法区分「用户真的没选中」和「�
 
 ### v1
 - [x] L3 截屏框选 + OCR（默认微信 OCR，可自选引擎，失败有明确原因反馈）
-- [x] 本地词典拦截 — 内置 161 条术语自动建库（`%LocalAppData%\TermQueryTool\dict\stardict.db`），
+- [x] 本地词典拦截 — 内置 161 条术语自动建库（`%LocalAppData%\EntryLens\dict\stardict.db`），
       替换成 ECDICT 官方 `stardict.db`（同表结构）即升级到 76 万条
 - [x] LRU 缓存（`CachedQueryService` 装饰器 + MemoryCache）+ 取消在途请求
 - [x] 启动预建连（`SocketsHttpHandler` 连接池 + 启动预热请求）
@@ -214,7 +216,7 @@ L1 返回空字符串时，系统无法区分「用户真的没选中」和「�
 
 ## 11. 取词框架修订（2026-12-04，参考 STranslate 后定稿）
 
-框架定稿文档见 `docs/术语查询工具-客户端取词框架.md`。对照业界实现（STranslate，MIT）后，对本文两处做了修订：
+框架定稿文档见 [EntryLens-取词框架.md](EntryLens-取词框架.md)。对照业界实现（STranslate，MIT）后，对本文两处做了修订：
 
 | 原文 | 修订后 | 理由 |
 |---|---|---|
@@ -227,11 +229,15 @@ L1 返回空字符串时，系统无法区分「用户真的没选中」和「�
 
 ## 12. 运行诊断与配置（2026-12-04 落地）
 
+> **时间线说明**：§12.1~12.12 是 0.9.x 期间的逐轮落地记录（含当时的踩坑与决策依据），**保持原样不再回填**。
+> 0.9.4 之后的版本改动（一体化界面、历史、Typora 主题、交互修整）见 [CHANGELOG](../CHANGELOG.md)；
+> 其中仍适用到现在的路径/命令，以 [交接文档](EntryLens-交接文档.md) 为准（早期记录里的 `TermQueryTool` 目录名已不存在）。
+
 界面和功能往成熟产品靠，就必须有「出问题能自己查」的能力，不能靠用户描述猜。
 
 ### 12.1 日志
 
-- 位置 `%LocalAppData%\TermQueryTool\logs\app-YYYYMMDD.log`，Serilog 按天滚动，保留 7 天，单文件 8MB 上限
+- 位置 `%LocalAppData%\EntryLens\logs\app-YYYYMMDD.log`，Serilog 按天滚动，保留 7 天，单文件 8MB 上限
 - 启动即写诊断：配置（端点/文本模型/视觉模型）、图片识别方式、**系统 OCR 是否可用及识别语言**、API Key 是否就绪
 - 全链路打点：取词每级命中结果与耗时、截图选区物理像素、OCR 预处理动作（反色/放大）、识别字数与疑似乱码、API 请求模型与首字延迟
 - 入口：主界面「日志」按钮、托盘菜单「打开日志」
@@ -346,7 +352,7 @@ ITextRecognizer
 2. 往窗口 Post 一组鼠标按下/移动/抬起消息，验证「按下 → 拖出选区 → Captured 事件」整条链路（日志 `捕获=true 区域=(300,300)-(800,600)`）；
 3. 用样例 Markdown 流式灌进结果弹窗，渲染成 PNG（默认尺寸 + 大尺寸两张）；
 4. 再渲染「识别失败」提示形态；
-5. 图写到 `%LocalAppData%\TermQueryTool\uitest-popup-*.png`，然后退出。
+5. 图写到 `%LocalAppData%\EntryLens\uitest-popup-*.png`，然后退出。
 
 预览图见 `docs/images/popup-default.png`、`popup-markdown.png`、`popup-notice.png`。
 
@@ -408,8 +414,8 @@ System.Runtime.InteropServices.COMException (0x800401D0): OpenClipboard 失败 (
 - **产品名**：**EntryLens**（纯英文；"Entry"=任意词条，比"术语"范围大；"Lens"=透镜/洞察，与图标放大镜契合）。
 - **作者/版权**：`ZNmer`（GitHub 账号 znmer 的展示写法），`© 2026 ZNmer`；真实姓名不写入，邮箱只放 README 反馈。
 - **版本**：`0.9.0`（内测版）；日志启动横幅自动读取程序集版本。
-- **exe/程序集名**：`EntryLens.exe`（`<AssemblyName>EntryLens</AssemblyName>`；工程名、命名空间仍是 TermQueryTool，不影响代码）。
-- **图标**：`TermQueryTool/Assets/`
+- **exe/程序集名**：`EntryLens.exe`（`<AssemblyName>EntryLens</AssemblyName>`，工程名/命名空间同为 `EntryLens`）。
+- **图标**：`EntryLens/Assets/`
   - `app.ico`：16/20/24/32/40/48/64/96/128/256 多尺寸
   - `app-16/24/32/48/64/128/256/512.png`：PNG 尺寸（README/文档用）
   - `app-source.png`：原始 1655×1655 透明底图（保留可重生成）

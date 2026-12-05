@@ -1,23 +1,27 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using EntryLens.Hooks;
 using EntryLens.Services;
-using EntryLens.Services.Ocr;
+using EntryLens.Views;
 using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
 
 namespace EntryLens;
 
 /// <summary>
-/// 控制面板：显示状态、设置键盘快捷键与鼠标触发键。取词结果走不抢焦点弹窗。
+/// 一体化主界面：左边标签栏 + 右边内容页（常规 / 查询窗口 / 模型 / 热键 / 历史 / 帮助）。
 ///
-/// 职责边界（DI 化之后）：
-///   - 本类只管界面与设置项
-///   - 取词/OCR/查询流程在 <see cref="CaptureCoordinator"/>
-///   - 全局热键、鼠标钩子、托盘各自独立成服务
+/// 职责：
+///   - 外壳与导航（页面的创建、缓存、切换）
+///   - 全局生效的动作（主题、热键、鼠标钩子）统一在这里应用 —— 页面只改配置再通知
+///   - 托盘生命周期与单实例唤醒
+/// 取词/OCR/查询流程仍在 <see cref="CaptureCoordinator"/>。
 /// </summary>
 public partial class MainWindow : FluentWindow
 {
@@ -26,8 +30,13 @@ public partial class MainWindow : FluentWindow
     private readonly MouseTriggerService _mouseTrigger;
     private readonly TrayService _tray;
     private readonly CaptureCoordinator _coordinator;
-    private readonly DiagnosticsService _diagnostics;
     private readonly IServiceProvider _services;
+
+    /// <summary>页面按需创建、只创建一次（历史页要保留滚动位置与选中项）。</summary>
+    private readonly Dictionary<string, UserControl> _pageCache = new();
+
+    /// <summary>热键注册失败的原因，等热键页创建时回填。</summary>
+    private string? _hotKeyError;
 
     private bool _uiReady;
     private bool _exiting;
@@ -39,7 +48,6 @@ public partial class MainWindow : FluentWindow
         MouseTriggerService mouseTrigger,
         TrayService tray,
         CaptureCoordinator coordinator,
-        DiagnosticsService diagnostics,
         IServiceProvider services)
     {
         _settings = settings;
@@ -47,76 +55,220 @@ public partial class MainWindow : FluentWindow
         _mouseTrigger = mouseTrigger;
         _tray = tray;
         _coordinator = coordinator;
-        _diagnostics = diagnostics;
         _services = services;
 
         InitializeComponent();
 
-        // 从配置还原勾选状态（先还原 UI，再挂事件，避免初始化时触发重注册）
-        HotKeyText.Text = _settings.HotKeyDescription;
-        MouseTriggerCheck.IsChecked = _settings.MouseTriggerEnabled;
-        MiddleBtnCheck.IsChecked = (_settings.MouseTriggerButtons & 1) != 0;
-        XButton1Check.IsChecked = (_settings.MouseTriggerButtons & 2) != 0;
-        XButton2Check.IsChecked = (_settings.MouseTriggerButtons & 4) != 0;
+        // 恢复上次拖好的标签栏宽度
+        if (_settings.NavWidth > 0)
+        {
+            NavColumn.Width = new GridLength(
+                Math.Clamp(_settings.NavWidth, NavColumn.MinWidth, NavColumn.MaxWidth));
+        }
+
+        // GridSplitter 自己会吃掉 DragDelta，DragCompleted 要 handledEventsToo 才收得到
+        NavSplitter.AddHandler(
+            Thumb.DragCompletedEvent,
+            new DragCompletedEventHandler(NavSplitter_DragCompleted),
+            true);
+
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.9.4";
+        VersionLabel.Text = $"v{version}";
 
         // 触发源统一汇到编排器
         _hotKey.Pressed += OnCaptureRequested;
         _mouseTrigger.Triggered += OnCaptureRequested;
         _coordinator.StatusChanged += OnStatusChanged;
 
-        RefreshConfigSummary();
-        RefreshSetupBanner();
-
-        // 托盘
         _tray.Initialize();
         _tray.ShowRequested += RestoreFromTray;
         _tray.CaptureRequested += OnCaptureRequested;
-        _tray.SettingsRequested += OpenSettings;
+        _tray.SettingsRequested += () => ShowPage("model");
         _tray.OpenLogRequested += OpenLogFolder;
         _tray.DiagnosticRequested += ExportDiagnostics;
         _tray.ExitRequested += ExitApp;
 
-        // 热键与鼠标钩子都依赖消息循环，等窗口句柄就绪后再注册
+        // 首次运行（没有 Key）直接把用户送到「模型」页，省得自己找
+        NavList.SelectedIndex = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey) ? 2 : 0;
+
+        // 热键、鼠标钩子、主题监听都依赖窗口句柄，等就绪后注册
         SourceInitialized += (_, _) =>
         {
             _uiReady = true;
+            ApplyTheme();
             ApplyHotKey();
             ApplyMouseTrigger();
             InstallShowHook();
         };
     }
 
-    /// <summary>接收第二个实例发来的"显示窗口"消息（单实例唤醒）。</summary>
-    private void InstallShowHook()
+    // ================= 导航 =================
+
+    /// <summary>标签栏宽度拖完才写盘（拖动过程中不改配置，避免频繁 IO）。</summary>
+    private void NavSplitter_DragCompleted(object? sender, DragCompletedEventArgs e)
     {
-        if (PresentationSource.FromVisual(this) is HwndSource source)
-            source.AddHook(WndProc);
+        var width = NavColumn.ActualWidth;
+        if (width < NavColumn.MinWidth || width > NavColumn.MaxWidth)
+            return;
+
+        if (Math.Abs(width - _settings.NavWidth) < 0.5)
+            return;
+
+        _settings.NavWidth = width;
+        _settings.Save();
+        Log.Debug("标签栏宽度已保存：{Width}", width);
     }
 
-    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+
+    private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (msg == App.WmShowMe)
+        if (NavList.SelectedItem is not ListBoxItem item)
+            return;
+
+        var key = item.Tag as string ?? "general";
+
+        try
         {
-            RestoreFromTray();
-            handled = true;
+            var page = GetPage(key);
+
+            // 历史页每次进入都刷新：刚查完的词要立刻能看到
+            if (page is HistoryPage history)
+                history.Refresh();
+
+            PageHost.Content = page;
         }
-        return nint.Zero;
+        catch (Exception ex)
+        {
+            Log.Error(ex, "切换页面失败：{Key}", key);
+            PageHost.Content = new System.Windows.Controls.TextBlock
+            {
+                Text = $"这个页面没能加载：{ex.Message}",
+                Margin = new Thickness(36),
+                TextWrapping = TextWrapping.Wrap,
+            };
+        }
     }
 
-    #region 设置应用
+    private UserControl GetPage(string key)
+    {
+        if (_pageCache.TryGetValue(key, out var cached))
+            return cached;
+
+        UserControl page = key switch
+        {
+            "popup" => _services.GetRequiredService<PopupPage>(),
+            "model" => _services.GetRequiredService<ModelPage>(),
+            "hotkey" => _services.GetRequiredService<HotkeyPage>(),
+            "history" => _services.GetRequiredService<HistoryPage>(),
+            "help" => _services.GetRequiredService<HelpPage>(),
+            _ => _services.GetRequiredService<GeneralPage>(),
+        };
+
+        // 页面改完配置统一回调外壳，由外壳决定哪些要重新注册
+        switch (page)
+        {
+            case GeneralPage g:
+                g.SettingsChanged += ApplyAll;
+                break;
+            case PopupPage p:
+                p.SettingsChanged += ApplyAll;
+                break;
+            case ModelPage m:
+                m.SettingsChanged += ApplyAll;
+                break;
+            case HotkeyPage h:
+                h.SettingsChanged += ApplyAll;
+                h.SetHotKeyState(_hotKeyError);
+                break;
+        }
+
+        _pageCache[key] = page;
+        Log.Debug("页面已创建：{Key}", key);
+        return page;
+    }
+
+    /// <summary>当前选中的页面 key（自检与外部调用用）。</summary>
+    public string CurrentPageKey =>
+        (NavList.SelectedItem as ListBoxItem)?.Tag as string ?? "general";
+
+    /// <summary>从托盘或其它地方跳到指定页。</summary>
+    public void ShowPage(string key)
+    {
+        RestoreFromTray();
+
+        for (var i = 0; i < NavList.Items.Count; i++)
+        {
+            if (NavList.Items[i] is ListBoxItem item && (item.Tag as string) == key)
+            {
+                NavList.SelectedIndex = i;
+                return;
+            }
+        }
+
+        NavList.SelectedIndex = 0;
+    }
+
+    /// <summary>页面改了设置：主题、热键、鼠标触发都可能需要重新应用。</summary>
+    private void ApplyAll()
+    {
+        if (!_uiReady)
+            return;
+
+        ApplyTheme();
+        ApplyHotKey();
+        ApplyMouseTrigger();
+        UpdateStatus();
+    }
+
+    // ================= 全局生效项 =================
+
+    private void ApplyTheme()
+    {
+        try
+        {
+            switch (_settings.Theme)
+            {
+                case ThemeMode.Light:
+                    SystemThemeWatcher.UnWatch(this);
+                    ApplicationThemeManager.Apply(ApplicationTheme.Light);
+                    break;
+
+                case ThemeMode.Dark:
+                    SystemThemeWatcher.UnWatch(this);
+                    ApplicationThemeManager.Apply(ApplicationTheme.Dark);
+                    break;
+
+                default:
+                    // 跟随系统：由 WPF-UI 自己监听系统主题变化
+                    SystemThemeWatcher.Watch(this, WindowBackdropType.Mica, true);
+                    break;
+            }
+
+            Log.Debug("界面主题已应用：{Theme}", _settings.Theme);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "应用界面主题失败");
+        }
+    }
 
     private void ApplyHotKey()
     {
         if (_hotKey.TryRegister(_settings.HotKeyModifiers, (int)_settings.HotKeyVk, out var error))
         {
-            HotKeyText.Text = _settings.HotKeyDescription;
-            UpdateStatus();
+            _hotKeyError = null;
         }
         else
         {
-            HotKeyText.Text = $"{_settings.HotKeyDescription}（不可用）";
-            StatusText.Text = $"热键注册失败：{error}";
+            _hotKeyError = $"热键 {_settings.HotKeyDescription} 注册失败";
+            Log.Warning("热键注册失败：{Error}", error);
         }
+
+        // 热键页可能还没创建，错误先存在字段里，创建时回填
+        if (_pageCache.TryGetValue("hotkey", out var page) && page is HotkeyPage hotkeyPage)
+            hotkeyPage.SetHotKeyState(_hotKeyError);
+
+        UpdateStatus();
     }
 
     private void ApplyMouseTrigger()
@@ -149,56 +301,40 @@ public partial class MainWindow : FluentWindow
 
     private void OnStatusChanged(string text) => StatusText.Text = text;
 
-    /// <summary>一行摘要：让用户一眼看到「截图识别用哪个引擎、AI 是否可用」。</summary>
-    private void RefreshConfigSummary()
-    {
-        var mode = _settings.ImageRecognition == ImageRecognitionMode.RapidOcr
-            ? "RapidOCR"
-            : "微信 OCR";
+    // ================= 单实例唤醒 =================
 
-        ConfigSummaryText.Text = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey)
-            ? $"截图识别：{mode} · AI 未配置（点「设置」填写 Key）"
-            : $"截图识别：{mode} · AI 已就绪";
+    private void InstallShowHook()
+    {
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+            source.AddHook(WndProc);
     }
 
-    /// <summary>顶部首次运行横幅：没 Key 或选中的 OCR 引擎组件缺失时提示。</summary>
-    private void RefreshSetupBanner()
+    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (string.IsNullOrWhiteSpace(_settings.EffectiveApiKey))
+        if (msg == App.WmShowMe)
         {
-            SetupBannerText.Text =
-                "还没有填写 API Key，AI 查询无法使用。点「去设置」填写一个 Key 即可。";
-            SetupBanner.Visibility = Visibility.Visible;
-            return;
+            RestoreFromTray();
+            handled = true;
         }
-
-        var engineId = _settings.ImageRecognition == ImageRecognitionMode.RapidOcr
-            ? "rapid"
-            : "wechat";
-
-        var engine = _services.GetRequiredService<OcrEngineRegistry>().Find(engineId);
-        if (engine is { IsAvailable: false })
-        {
-            SetupBannerText.Text =
-                $"当前识别引擎「{engine.DisplayName}」组件缺失，截图识别可能失败。" +
-                "可到「设置 → 图片识别」换另一个引擎，或重新下载完整安装包。";
-            SetupBanner.Visibility = Visibility.Visible;
-            return;
-        }
-
-        SetupBanner.Visibility = Visibility.Collapsed;
+        return nint.Zero;
     }
 
-    private void SetupBannerBtn_Click(object sender, RoutedEventArgs e) => OpenSettings();
+    // ================= 取词入口 =================
 
-    /// <summary>导出诊断日志 zip 到桌面并定位文件（内测用户反馈用）。</summary>
+    private void OnCaptureRequested() => _ = _coordinator.RunAsync();
+
+    private void CaptureBtn_Click(object sender, RoutedEventArgs e) => OnCaptureRequested();
+
+    // ================= 诊断 / 日志 =================
+
     private void ExportDiagnostics()
     {
         try
         {
-            var path = _diagnostics.Export();
-            StatusText.Text = $"诊断日志已导出：{path}";
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+            var path = _services.GetRequiredService<DiagnosticsService>().Export();
+            StatusText.Text = "诊断日志已导出到桌面";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "explorer.exe", $"/select,\"{path}\"")
             {
                 UseShellExecute = true,
             });
@@ -206,40 +342,7 @@ public partial class MainWindow : FluentWindow
         catch (Exception ex)
         {
             Log.Error(ex, "导出诊断日志失败");
-            StatusText.Text = $"导出诊断日志失败：{ex.Message}";
-            MessageBox.Show(
-                $"导出失败：\n{ex.Message}\n\n也可以手动打开日志目录：\n{LogService.Directory}",
-                "EntryLens",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    #endregion
-
-    #region 设置 / 日志
-
-    private void SettingsBtn_Click(object sender, RoutedEventArgs e) => OpenSettings();
-
-    private void OpenLogBtn_Click(object sender, RoutedEventArgs e) => OpenLogFolder();
-
-    private void OpenSettings()
-    {
-        // 托盘菜单可能在没有主窗口时触发，先确保窗口可见再弹模态
-        if (!IsVisible)
-            RestoreFromTray();
-
-        var dialog = _services.GetRequiredService<SettingsWindow>();
-        dialog.Owner = this;
-
-        if (dialog.ShowDialog() == true)
-        {
-            // 设置可能改了热键/鼠标触发，重新应用并刷新摘要
-            ApplyHotKey();
-            ApplyMouseTrigger();
-            RefreshConfigSummary();
-            RefreshSetupBanner();
-            StatusText.Text = "设置已保存";
+            StatusText.Text = $"导出失败：{ex.Message}";
         }
     }
 
@@ -248,76 +351,19 @@ public partial class MainWindow : FluentWindow
         try
         {
             System.IO.Directory.CreateDirectory(LogService.Directory);
-            Process.Start(new ProcessStartInfo
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = LogService.Directory,
                 UseShellExecute = true,
             });
-
-            Log.Information("用户打开日志文件夹");
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"打开日志文件夹失败：{ex.Message}";
             Log.Warning(ex, "打开日志文件夹失败");
         }
     }
 
-    #endregion
-
-    #region 界面事件
-
-    private void CaptureBtn_Click(object sender, RoutedEventArgs e) => OnCaptureRequested();
-
-    private void OnCaptureRequested() => _ = _coordinator.RunAsync();
-
-    private void ChangeHotKeyBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new HotKeyCaptureWindow { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.MainKeyVk > 0)
-        {
-            _settings.HotKeyModifiers = dialog.Modifiers;
-            _settings.HotKeyVk = dialog.MainKeyVk;
-            _settings.Save();
-            ApplyHotKey();
-        }
-    }
-
-    private void MouseTrigger_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_uiReady)
-            return;
-
-        _settings.MouseTriggerEnabled = MouseTriggerCheck.IsChecked == true;
-        _settings.Save();
-        ApplyMouseTrigger();
-    }
-
-    private void MouseButtons_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_uiReady)
-            return;
-
-        var flags = 0;
-        if (MiddleBtnCheck.IsChecked == true) flags |= 1;
-        if (XButton1Check.IsChecked == true) flags |= 2;
-        if (XButton2Check.IsChecked == true) flags |= 4;
-
-        if (flags == 0)
-        {
-            // 至少要留一个，否则自动关闭鼠标触发
-            XButton1Check.IsChecked = true;
-            flags = 2;
-        }
-
-        _settings.MouseTriggerButtons = flags;
-        _settings.Save();
-        ApplyMouseTrigger();
-    }
-
-    #endregion
-
-    #region 托盘 / 生命周期
+    // ================= 托盘 / 生命周期 =================
 
     private void RestoreFromTray()
     {
@@ -355,7 +401,4 @@ public partial class MainWindow : FluentWindow
 
         Application.Current.Shutdown();
     }
-
-    #endregion
 }
-

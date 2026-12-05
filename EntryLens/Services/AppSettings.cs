@@ -33,6 +33,16 @@ public enum AnswerLanguage
     English = 1,
 }
 
+/// <summary>界面主题。</summary>
+public enum ThemeMode
+{
+    /// <summary>跟随 Windows 的浅色/深色设置。</summary>
+    System = 0,
+
+    Light = 1,
+    Dark = 2,
+}
+
 /// <summary>
 /// 应用配置。存到 exe 同目录 config.json（便携）。
 /// </summary>
@@ -114,6 +124,12 @@ public sealed class AppSettings
     /// <summary>结果弹窗正文缩放（百分比，100 = 原大小）；默认 135 = 比 MkDocs 紧凑样式大一号。</summary>
     public int PopupZoom { get; set; } = 135;
 
+    /// <summary>点击弹窗外面任意位置时自动关闭（关掉后只能用右上角 ✕ 关）。</summary>
+    public bool ClickOutsideToClose { get; set; } = true;
+
+    /// <summary>查询页的 Markdown 风格：空字符串 = 内置默认（跟随界面深浅色），否则是主题 id。</summary>
+    public string MarkdownTheme { get; set; } = "";
+
     // ===== 启动 =====
 
     /// <summary>开机自启动。</summary>
@@ -121,6 +137,18 @@ public sealed class AppSettings
 
     /// <summary>启动后最小化到托盘（不弹主窗口）。</summary>
     public bool StartMinimized { get; set; } = false;
+
+    // ===== 外观 =====
+
+    /// <summary>界面主题（跟随系统 / 浅色 / 深色）。</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public ThemeMode Theme { get; set; } = ThemeMode.System;
+
+    /// <summary>主界面左侧标签栏宽度（DIP；拖动分割线后自动记忆）。</summary>
+    public double NavWidth { get; set; } = 232;
+
+    /// <summary>历史页左侧列表宽度（DIP；拖动中间分割线后自动记忆）。</summary>
+    public double HistoryListWidth { get; set; } = 310;
 
     // ===== 派生 =====
 
@@ -191,6 +219,21 @@ public sealed class AppSettings
         }
 
         loaded.CustomPrompt ??= "";
+        loaded.MarkdownTheme ??= "";
+
+        // 标签栏宽度越界（手改配置 / 之前是别的显示器）时回落到默认
+        if (loaded.NavWidth is < 180 or > 420)
+        {
+            loaded.NavWidth = 232;
+            changed = true;
+        }
+
+        // 历史列表宽度同上；上限比默认宽得多，但还是要挡住明显不合理的值
+        if (loaded.HistoryListWidth is < 120 or > 640)
+        {
+            loaded.HistoryListWidth = 310;
+            changed = true;
+        }
 
         if (loaded.ConfigVersion is null || loaded.ConfigVersion < CurrentConfigVersion)
         {

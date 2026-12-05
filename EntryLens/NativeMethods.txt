@@ -28,6 +28,9 @@ GetForegroundWindow
 RegisterHotKey
 UnregisterHotKey
 
+// ---- 光标位置（自检用） ----
+GetCursorPos
+
 // ---- 鼠标钩子 ----
 SetWindowsHookEx
 UnhookWindowsHookEx

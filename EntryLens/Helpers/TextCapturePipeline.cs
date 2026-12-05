@@ -98,6 +98,30 @@ public sealed class TextCapturePipeline
         }
     }
 
+    /// <summary>
+    /// 前台窗口所属进程名（只给历史记录用，不带 pid）。拿不到返回空串，不抛异常。
+    /// </summary>
+    public static string ForegroundProcessName()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == 0)
+                return "";
+
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0)
+                return "";
+
+            using var process = Process.GetProcessById((int)pid);
+            return process.ProcessName;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
     /// <summary>当前前台窗口所属进程（出问题时最关键的排查信息：到底是哪个程序取不到词）。</summary>
     private static string DescribeForeground()
     {
