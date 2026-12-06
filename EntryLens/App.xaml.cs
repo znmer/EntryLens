@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
@@ -28,9 +29,34 @@ public partial class App : Application
         // 处理完立即退出，不能先建窗口、写日志或占单实例锁。
         // 非安装态（直接跑 publish 目录）调用是空操作。
         VelopackApp.Build()
-            // 卸载前把开机自启那行注册表删掉，否则重装/卸载后开机会报「找不到文件」
-            .OnBeforeUninstallFastCallback(_ => RemoveAutoStartEntry())
+            // 卸载时清干净：开机自启那行注册表 + 安装版放在 Roaming 的配置与数据
+            .OnBeforeUninstallFastCallback(_ =>
+            {
+                RemoveAutoStartEntry();
+                RemoveUserData();
+            })
             .Run();
+    }
+
+    /// <summary>
+    /// 卸载钩子：删掉 <c>%AppData%\EntryLens</c>（安装版的 config.json 与 data\）。
+    /// 这里不能依赖 AppPaths / 日志（可能还没初始化）。
+    /// </summary>
+    private static void RemoveUserData()
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "EntryLens");
+
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+        catch
+        {
+            // 数据被占用（比如还有实例在跑）就留着，不阻塞卸载
+        }
     }
 
     /// <summary>卸载钩子：清理 HKCU Run 项。这里不能依赖 AppPaths / 日志（可能还没初始化）。</summary>

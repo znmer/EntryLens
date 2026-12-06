@@ -8,13 +8,14 @@ namespace EntryLens.Services;
 ///
 /// 数据根目录优先级：
 /// 1. 环境变量 <c>ENTRYLENS_DATA</c>（指定绝对/相对路径，便于把数据放到同步盘或 U 盘）；
-/// 2. <b>Velopack 安装版</b> → <c>%LocalAppData%\EntryLens\data</c>（安装根目录下）。
-///    安装版的程序文件在 <c>current\</c>，每次更新会被整体替换，所以数据必须放在它外面；
+/// 2. <b>Velopack 安装版</b> → <c>%AppData%\EntryLens\data</c>。
+///    不能放在安装目录：<c>Setup.exe</c> 覆盖安装会「清理安装根目录」，把非程序文件一起删掉
+///    （实测 `config.json` 与 `data\` 都消失）。放到 Roaming 后，覆盖安装与自动更新都不碰它，
+///    卸载时由 <c>OnBeforeUninstallFastCallback</c> 删掉，仍然干净；
 /// 3. 程序目录可写 → <c>程序目录\data</c>（便携，删掉程序文件夹即清空全部数据）；
 /// 4. 程序目录只读（放在 Program Files 等）→ 退回 <c>%LocalAppData%\EntryLens</c>。
 ///
-/// 配置文件（含 API Key）同理：安装版放安装根目录（更新不覆盖、卸载会删），
-/// 便携版仍跟 exe 放一起。
+/// 配置文件（含 API Key）与数据同处，规则一致。
 /// </summary>
 public static class AppPaths
 {
@@ -98,12 +99,15 @@ public static class AppPaths
             }
             else if (locator is not null)
             {
-                // 安装版：current\ 会被整目录替换，数据和配置都放它的上一级
-                root = Path.Combine(locator.RootAppDir, DataFolderName);
-                configFile = Path.Combine(locator.RootAppDir, "config.json");
+                // 安装版：不能放安装目录——Setup 覆盖安装会清理根目录；放 Roaming，卸载钩子负责删
+                var dataRoot = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    LegacyFolderName);
+                root = Path.Combine(dataRoot, DataFolderName);
+                configFile = Path.Combine(dataRoot, "config.json");
                 launcher = Path.Combine(locator.RootAppDir, ExeName);
                 Directory.CreateDirectory(root);
-                _notes.Add($"安装版：数据放在 {root}（更新只替换 current，不会覆盖这里）");
+                _notes.Add($"安装版：配置与数据在 {dataRoot}（安装目录会被覆盖安装清理，这里不会）");
             }
             else
             {
@@ -195,7 +199,10 @@ public static class AppPaths
             Directory.CreateDirectory(Root);
 
             if (IsInstalled)
+            {
+                MigrateFromInstallRoot();
                 RescueConfigFromCurrent();
+            }
 
             var legacy = LegacyRoot;
             if (string.IsNullOrEmpty(legacy) || !Directory.Exists(legacy))
@@ -231,7 +238,52 @@ public static class AppPaths
         }
     }
 
-    /// <summary>安装版：把误留在 current\ 里的 config.json（含 Key）提到安装根目录。</summary>
+    /// <summary>
+    /// 安装版：把更早版本放在安装根目录（<c>%LocalAppData%\EntryLens</c>）里的配置与数据搬到 Roaming。
+    /// 1.1.2 及以前数据在安装根目录，而 <c>Setup.exe</c> 覆盖安装会清理根目录，所以必须搬走。
+    /// </summary>
+    private static void MigrateFromInstallRoot()
+    {
+        try
+        {
+            var installRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                LegacyFolderName);
+
+            if (!Directory.Exists(installRoot))
+                return;
+
+            int moved = 0, failed = 0;
+
+            moved += MoveFile(Path.Combine(installRoot, "config.json"), ConfigFile, ref failed);
+
+            var oldData = Path.Combine(installRoot, DataFolderName);
+            if (Directory.Exists(oldData))
+            {
+                foreach (var name in new[] { "history.db", "dict", "logs", "stats", "uitest" })
+                {
+                    var source = Path.Combine(oldData, name);
+                    var target = Path.Combine(Root, name);
+
+                    if (Directory.Exists(source))
+                        moved += MoveDirectory(source, target, ref failed);
+                    else
+                        moved += MoveFile(source, target, ref failed);
+                }
+            }
+
+            if (moved > 0)
+                _notes.Add($"已把配置与数据从安装目录搬到 {Root}：{moved} 项");
+            if (failed > 0)
+                _notes.Add($"有 {failed} 项搬迁失败，仍留在 {installRoot}");
+        }
+        catch (Exception ex)
+        {
+            _notes.Add($"配置与数据迁移失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>安装版：把误留在 current\ 里的 config.json（含 Key）提到数据根。</summary>
     private static void RescueConfigFromCurrent()
     {
         try

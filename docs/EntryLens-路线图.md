@@ -17,7 +17,7 @@ STranslate 的翻译服务矩阵、TTS、生词本、插件市场、二维码属
 | 绿色包 + 白名单打包 | ✅ 1.0.0 | `dev.bat pack` 产出 `dist\EntryLens-<版本>-win64\` + zip + SHA256，脚本断言包里没有 `data\` |
 | LICENSE | ✅ 1.0.0 | MIT；微信 OCR 两个二进制在 LICENSE/NOTICE 里标为例外 |
 | 微信 OCR 分发口径 | ✅ 1.0.0（按 STranslate 做法） | 随包分发 `wco_data/`，NOTICE 写明来源、版权归属与「仅学习用途」；不主张权利、权利人异议即移除。**留存风险**：托管腾讯二进制，若被平台投诉需切换到「不随包分发」 |
-| 安装包 + 自动更新 | ✅ 1.1.1 | Velopack：`Setup.exe` + 增量包（1.1.0→1.1.1 实测 409KB）。`config.json` 与 `data\` 在 `current\` 之外，更新不覆盖；卸载连数据一起删，并清掉自启注册表项。绿色 zip 继续提供 |
+| 安装包 + 自动更新 | ✅ 1.1.3 | Velopack：`Setup.exe` + 增量包（1.1.0→1.1.1 实测 409KB）。程序在 `%LocalAppData%\EntryLens`，配置与数据在 `%AppData%\EntryLens`——`Setup.exe` 覆盖安装会清空安装根目录，1.1.2 及更早放里面被删过，1.1.3 移出来并自动搬家；卸载连数据一起删，并清掉自启注册表项。绿色 zip 继续提供 |
 | 代码签名 | ❌ 不做（结论） | Azure Artifact Signing 个人资格只开放美/加；OV 证书 ¥1000+/年 + USB 令牌；EV 从 2024 起不再跳过 SmartScreen。花钱也只能买到「有签名的未知发布者」，而信誉仍要靠下载量积累。README 里写清「更多信息 → 仍要运行」 |
 
 ## 2. P1 · 能力与体验

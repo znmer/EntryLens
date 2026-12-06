@@ -119,7 +119,7 @@ CaptureCoordinator（取词 → 查询 → 弹窗栈）
 ```
 
 - **提示词编排在本地**：`DeepSeekQueryService.BuildSystemPrompt()` 拼「内置规则 + 回答语言 + 用户自定义提示词」，几十行字符串，没有中间层。
-- **状态全在本机**：`config.json` 在程序目录（跟着 exe 走），运行数据在 `data\`——`history.db`（历史，留 500 条）、`dict\stardict.db`（词库）、`logs\`（按天滚动）、`uitest\`（自检图）。整个文件夹删掉就等于卸载干净；程序目录不可写时才退回 `%LocalAppData%\EntryLens`，可用环境变量 `ENTRYLENS_DATA` 另行指定。不上传、不同步。
+- **状态全在本机**：`config.json` 与运行数据（`history.db` 历史留 500 条、`dict\stardict.db` 词库、`logs\` 按天滚动、`uitest\` 自检图）同目录。绿色版跟着 exe 走，程序目录不可写时才退回 `%LocalAppData%\EntryLens`；安装版固定放 `%AppData%\EntryLens`——安装根目录会被覆盖安装清空，不能放里面。可用环境变量 `ENTRYLENS_DATA` 另行指定。卸载/删文件夹等于清理干净。不上传、不同步。
 - **密钥由用户持有**：设置页填端点与 Key，留空回退环境变量 `DEEPSEEK_API_KEY`。
 
 **为什么最终没有做服务端**（初期构想是 Python/FastAPI Agent，把 prompt 编排、缓存策略、SOP 知识、评测集放在服务端，与 WMS 业务 Agent 复用）：
@@ -213,7 +213,7 @@ CaptureCoordinator（取词 → 查询 → 弹窗栈）
 
 - [ ] 多模态兜底（表格/公式/代码块直接投图给模型，跳过 OCR）
 - [x] 未配 Key 的引导（1.0.0）：启动直接停在「模型」页 + 顶部引导卡（填好自动消失）；弹窗内的报错文案仍未带「打开设置」按钮
-- [x] Velopack 打包 + 自动更新（1.1.1）—— 安装包、增量更新、卸载时清理自启项；绿色包保留
+- [x] Velopack 打包 + 自动更新（1.1.3）—— 安装包、增量更新、卸载时清理自启项与 `%AppData%\EntryLens`；1.1.3 修掉「覆盖安装清空安装根目录 → 丢 Key 和历史」，数据移到 `%AppData%` 并自动搬家；绿色包保留
 - [ ] 追问会话（同 v1 遗留：与「不抢焦点」冲突，优先级最低）
 
 > 早期版本这里列的是「接入 WMS 业务 Agent（NL2SQL）」「评测集」，两者都基于「桌面端只是瘦客户端」的假设。现已明确为单机直连模型接口，这两项随假设一起删除。

@@ -10,9 +10,9 @@
 - 仓库：https://github.com/znmer/EntryLens （**PUBLIC，MIT**），默认分支 `main`。
 - 本地目录：`D:\Workspace\WorkBuddy_Workspace\EntryLens`（2026-12-05 从 `术语查询工具` 改名）。
 - 作者/版权：`ZNmer` / `© 2026 ZNmer`，exe 元数据在 `EntryLens/EntryLens.csproj`。
-- 当前版本：**1.1.1**（安装版 + 自动更新，Velopack）。对外发布从 v1.0.0（绿色 zip）起，v1.1.1 起改为安装包。
+- 当前版本：**1.1.3**（安装版 + 自动更新，Velopack）。对外发布从 v1.0.0（绿色 zip）起，v1.1.1 起改为安装包。
 - 形态：**两种**
-  - 安装版（主）：`EntryLens-win-Setup.exe` → `%LocalAppData%\EntryLens\{current, Update.exe, config.json, data\}`，桌面/开始菜单快捷方式，`设置 → 应用` 可卸载，自动更新。
+  - 安装版（主）：`EntryLens-win-Setup.exe` → 程序在 `%LocalAppData%\EntryLens\{current, Update.exe}`，配置与数据在 `%AppData%\EntryLens\{config.json, data\}`，桌面/开始菜单快捷方式，`设置 → 应用` 可卸载，自动更新。
   - 便携版（备）：单文件 exe + `wco_data/` + `models/` + `data/` + `config.json`，解压即用，无更新入口。
 
 ## 2. 现在怎么跑（本机）
@@ -29,17 +29,20 @@ dotnet run --project EntryLens
 ```
 
 - 配置与数据路径（`Services/AppPaths.cs` 是唯一出处，别再手写路径）：
-  - 安装版：`config.json` 与 `data\` 都在 `%LocalAppData%\EntryLens\`，即 `current\` 的上一级。**更新只替换 `current\`**，所以这两样必须留在这里，放进去就等于每次更新清空。
+  - 安装版：程序在 `%LocalAppData%\EntryLens\`，**配置与数据在 `%AppData%\EntryLens\{config.json, data\}`**。
+    - 为什么不放安装目录：`Setup.exe` 覆盖安装时会**清空整个安装根目录**（日志只有一句 `Preparing and cleaning installation directory...`，实测把 `config.json` 和 `data\` 一起删了）。`Update.exe` 自动更新不清，所以这坑只在「手动重装」时暴露。1.1.3 修的就是它。
+    - 代价：安装版占两个目录，卸载钩子必须自己删 `%AppData%\EntryLens`（见下）。
   - 便携版 / 直接跑 `publish\`：`publish\config.json` + `publish\data\`。
   - 环境变量 `ENTRYLENS_DATA=<目录>` 可强行指定数据根目录。
-  - 启动时会把更早期散在 `%LocalAppData%\EntryLens` 的历史/词库/日志搬进当前根目录（安装版不参与，避免把 current\ 当旧目录）。
+  - 启动时会把更早期散在 `%LocalAppData%\EntryLens` 的历史/词库/日志搬进当前根目录（安装版已在 `%AppData%` 根目录上，`LegacyRoot` 返回 null，不参与，避免把 `current\` 当旧目录）。
+  - `MigrateFromInstallRoot()`：安装版每次 `Ensure()` 都检查一遍 `%LocalAppData%\EntryLens\{config.json, data\{history.db,dict,logs,stats,uitest}}`，有就搬去 `%AppData%\EntryLens`。1.1.2 → 1.1.3 的自动更新靠它保数据。
 - 日志：`data\logs\app-YYYYMMDD.log`（按天滚动，留 7 天）。
 - 模板配置：仓库根 `config.sample.json`（空 Key，分发包用它）。
 - **调试产物路径**：`EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.exe`（TFM 是 net8.0-windows10.0.19041.0）。别在 `net8.0-windows` 之类的旧目录里找——那里可能有改名前的残留 exe，会跑到旧代码。**交付/自检一律用 `publish\EntryLens.exe`**。
 - **自检必须在沙盒外跑**：GUI 版要建窗口、写数据目录，在受限环境里会被静默杀掉（exit=1、无日志）。
 - 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `EntryLens` 值 = `"<启动器>" --autostart`。
   - 安装版必须指向 `%LocalAppData%\EntryLens\EntryLens.exe`（stub），不能指 `current\` 里的 exe——每次更新路径都会变。`AppPaths.LauncherExe` 负责这个。
-  - 卸载钩子 `VelopackApp.OnBeforeUninstallFastCallback` 会删掉这行，别改成手动清理。
+  - 卸载钩子 `VelopackApp.OnBeforeUninstallFastCallback` 做两件事：删这行注册表、删 `%AppData%\EntryLens`（配置+数据）。别改成手动清理，也别只删一半。
 
 ## 3. 构建 / 发布
 
@@ -85,7 +88,7 @@ EntryLens/
   ScreenCaptureWindow.*      全屏透明框选：提示条、十字光标、选区尺寸、GDI 截屏
   ResultPopupWindow.*        不抢焦点结果弹窗：Markdown 流式渲染、拖动/缩放/复制/点击原文编辑
   Services/
-    AppPaths.cs              路径唯一出处：安装版 → %LocalAppData%\EntryLens\{config.json,data}\；便携版 → 程序目录；ENTRYLENS_DATA 可覆盖
+    AppPaths.cs              路径唯一出处：安装版 → 程序在 %LocalAppData%\EntryLens、配置与数据在 %AppData%\EntryLens；便携版 → 程序目录；ENTRYLENS_DATA 可覆盖
     UpdateService.cs         自动更新（Velopack + GitHub Source）；只对安装版可用，环境变量 ENTRYLENS_UPDATE_SOURCE 可指向本地源自测
     Markdown/                 Typora 主题 → Markdown 排版
       TyporaThemeParser.cs    只认排版相关规则的迷你 CSS 解析器（颜色/字体/标题 em）
@@ -233,7 +236,7 @@ ENTRYLENS_UPDATE_SOURCE="D:/.../EntryLens/releases" publish/EntryLens.exe --upda
 ```
 
 `--updatetest` 只写日志不建窗口。日志里看 `更新自测：发现新版本 X` / `下载完成`。
-验证数据安全：更新后在 `%LocalAppData%\EntryLens\` 放一个标记文件，重跑一次更新，标记还在就说明没被 `current\` 替换波及。
+验证数据安全：更新后在 `%AppData%\EntryLens\` 放一个标记文件，重跑一次更新，标记还在就说明更新链正常；再跑一次 `Setup.exe --silent`，标记仍在才说明「覆盖安装」也安全（1.1.2 及更早不成立，数据在安装目录里时会被清掉）。
 
 > 用户要求：**小改动不推送，攒到重大改动再推**。
 
@@ -241,7 +244,7 @@ ENTRYLENS_UPDATE_SOURCE="D:/.../EntryLens/releases" publish/EntryLens.exe --upda
 
 - **取词"选了词直接进截图"未复现**：日志显示 L1 UIA + L2 剪贴板都真空（0.9.4 已加 UIA 重试、剪贴板等修饰键松开 + 重试、前台进程日志）。若再出现，让用户提供 `前台进程=...` 那行，重点怀疑：管理员窗口、受保护窗口、前台窗口并非用户以为的那个。
 - **代码签名没有**：Azure Artifact Signing 的个人资格只开放美国/加拿大，OV 证书需 ¥1000+/年且要 USB 令牌，EV 从 2024 起也不跳过 SmartScreen。结论是不做，README 里写清「点更多信息 → 仍要运行」。
-- **自动更新的两个隐性前提**：GitHub Release 必须同时挂 `.nupkg` 与 `releases.win.json`（只挂 zip 就查不到）；`ConfigFile` 与 `data\` 必须在 `current\` 之外，否则一更新就清空。
+- **自动更新的两个隐性前提**：GitHub Release 必须同时挂 `.nupkg` 与 `releases.win.json`（只挂 zip 就查不到）；`ConfigFile` 与 `data\` 必须在**安装根目录之外**（`%AppData%\EntryLens`），只在 `current\` 之外是不够的——`Setup.exe` 覆盖安装会清空整个安装根目录。
 - **性能基线未实测**、**设置深度不足**、**无单元测试** —— 详见 [路线图](EntryLens-路线图.md)。
 - **全局鼠标钩子必须跑独立线程**（0.11.3 已改）：`WH_MOUSE_LL` 的回调由**安装它的线程**同步执行，装在 UI 线程上时，UI 忙一次（流式重排 40~70ms）整个系统的鼠标就卡一次——表现为「按完快捷键后一段一段卡」。现在统一走 `Services/GlobalMouseHookService`（自带消息循环的独立线程），新增钩子相关功能不要再自己 `SetWindowsHookEx`。
 - **文档与实现的一处长期偏差**：早期框架写了"鼠标拖拽手势自动触发"，实际只有快捷键 + 鼠标中键/侧键；现已在 [取词框架](EntryLens-取词框架.md) 顶部标注，若实现需重写 `Hooks/`。

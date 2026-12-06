@@ -64,7 +64,7 @@
 `wco_data/` 不在程序目录。从发布包补齐，或直接在「模型」页把引擎切成 RapidOCR。
 
 **Key 存在哪？会不会上传**
-明文存在 `config.json`（安装版在 `%LocalAppData%\EntryLens\`，便携版在 exe 旁边），只用于调用你自己配置的接口。不要把整个文件夹发给别人。
+明文存在 `config.json`（安装版在 `%AppData%\EntryLens\`，便携版在 exe 旁边），只用于调用你自己配置的接口。不要把整个文件夹发给别人。
 
 **怎么开机自启**
 「常规」页打开开关 → 写一行注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\EntryLens`。安装版卸载时会自动删掉这一行；便携版要自己先关掉开关再删文件夹。
@@ -74,8 +74,10 @@
 便携版：重新下载解压，把旧的 `config.json` 与 `data/` 挪过去。
 
 **更新一直卡在「正在下载 0%」**
-国内网络拉 GitHub 的附件可能完全下不动（实测 150MB 的包 25 秒 0 字节，同页 253B 的小文件却正常）。这时点按钮变成的「打开下载页」手动下安装包覆盖安装即可，`config.json` 与 `data\` 不在替换范围里。
+国内网络拉 GitHub 的附件可能完全下不动（实测 150MB 的包 25 秒 0 字节，同页 253B 的小文件却正常）。这时点按钮变成的「打开下载页」手动下安装包覆盖安装即可，`config.json` 与 `data\` 不在安装目录里，覆盖安装删不到。
 更新源也可以自己换：设环境变量 `ENTRYLENS_UPDATE_SOURCE=<目录或 http 地址>`，指向一个放了 `releases.win.json` 与 `*.nupkg` 的静态目录。
+
+> 1.1.2 及更早的安装版，配置和数据还在安装目录里。这些版本请用「检查更新」升级，**别手动下安装包覆盖装**——安装包会先清空安装目录，程序来不及搬家。1.1.3 起没这个问题。
 
 **取不到词**
 管理员权限的窗口（任务管理器、部分安装程序）受 UIPI 限制无法取词；Lua/Electron 类程序偶发拿不到选区，会退化到剪贴板再退到截图。
@@ -129,18 +131,20 @@ dev.bat                build / run / publish / pack 脚本
 
 ## 数据放在哪
 
-**安装版**——`config.json` 与 `data\` 都在安装根目录，位于 `current\`（程序文件）之外，所以更新替换程序时不会碰它们：
+**安装版**——程序装在 `%LocalAppData%\EntryLens\`，配置和数据放在 `%AppData%\EntryLens\`。两者分开是有原因的：安装包覆盖安装时会清空整个安装目录（实测连 `config.json` 一起删），放外面才不会重装一次丢一次 Key。
 
 ```
-%LocalAppData%\EntryLens\
-├─ EntryLens.exe       启动器（快捷方式指它，更新后路径不变）
-├─ Update.exe          安装/更新/卸载
-├─ config.json         设置（含 Key，明文）
-├─ data\               运行数据：history.db、dict\、logs\、uitest\、stats\
-└─ current\            程序本体，每次更新整目录替换
+%LocalAppData%\EntryLens\        程序（覆盖安装会整个清空）
+├─ EntryLens.exe                 启动器（快捷方式指它，更新后路径不变）
+├─ Update.exe                    安装/更新/卸载
+└─ current\                      程序本体，每次更新整目录替换
+
+%AppData%\EntryLens\             配置与数据（重装、更新都不碰）
+├─ config.json                   设置（含 Key，明文）
+└─ data\                         运行数据：history.db、dict\、logs\、uitest\、stats\
 ```
 
-卸载走「设置 → 应用 → EntryLens → 卸载」，会连 `data\` 一起删掉——想留历史就先复制出来。
+卸载走「设置 → 应用 → EntryLens → 卸载」，会连 `%AppData%\EntryLens` 一起删掉——想留历史就先复制出来。
 
 **便携版**——数据都在解压出来的文件夹里，删掉文件夹就等于卸载：
 
@@ -153,7 +157,8 @@ EntryLens\
 ```
 
 - 想放到别处（同步盘、U 盘）：设环境变量 `ENTRYLENS_DATA=<目录>`。
-- 从 1.0 的绿色版升级到安装版：把旧文件夹里的 `config.json` 和 `data\` 复制到 `%LocalAppData%\EntryLens\` 即可。
+- 从 1.0 的绿色版升级到安装版：把旧文件夹里的 `config.json` 和 `data\` 复制到 `%AppData%\EntryLens\` 即可。
+- 从 1.1.2 及更早的安装版升级：走「检查更新」，程序自己会把安装目录里的配置和数据搬到 `%AppData%\EntryLens\`。
 
 
 ## 配置（`config.json`）
@@ -192,7 +197,7 @@ EntryLens\
 
 - 选中文本 / 截图识别出的文字会发送到配置的 OpenAI 兼容 API（默认 DeepSeek）用于查询；
 - 微信 OCR / RapidOCR 都是**本地离线**识别，截图不出本机；
-- 不采集遥测、不上传日志；日志、历史与配置只写本机（安装版的 `%LocalAppData%\EntryLens\`，便携版的程序文件夹）。
+- 不采集遥测、不上传日志；日志、历史与配置只写本机（安装版的 `%AppData%\EntryLens\`，便携版的程序文件夹）。
 - 唯一的外部请求：查询走你自己配置的接口，以及「检查更新」时向 GitHub 查一次最新版本号。
 
 ## 已知限制
