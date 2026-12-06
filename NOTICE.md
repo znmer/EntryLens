@@ -1,7 +1,8 @@
 # Third-Party Notices
 
 EntryLens 使用以下第三方组件 / 资源。各组件版权归其作者所有，使用遵循其各自许可证。
-本项目自身代码以 [MIT](LICENSE) 发布，**不覆盖**下表中标注的第三方资源。
+本项目自身代码以 [MIT](LICENSE) 发布，**不覆盖**下表中标注为第三方的资源；特别是
+`libs/WeChatOcr.dll` 与 `wco_data/` 不属于 MIT 许可范围，详见下表说明。
 
 ## NuGet 包（均为 MIT 或 Apache-2.0）
 
