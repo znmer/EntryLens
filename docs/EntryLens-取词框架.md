@@ -191,8 +191,7 @@ public sealed class ScreenOcrService
 1. 建 WPF 项目（.NET 8，`UseWPF=true`，引 `Microsoft.Windows.CsWin32`）。
 2. 移入 `UiaTextReader` + `ClipboardHelper`，先跑通「热键触发 → 取词 → 弹 MessageBox 显示」。
 3. 移入 `MouseHookService` + 手势识别，实现「划词即触发」。
-4. 写 `TextCapturePipeline` 串起三级降级 + 埋点计时（ElapsedMs 直接作为后续 P95 延迟数据源）。
-5. 在 ≥12 款软件实测取词成功率（产出项目书 7 的量化数据）。
+4. 写 `TextCapturePipeline` 串起三级降级 + 埋点计时（ElapsedMs 写日志，用于排查慢在哪一环）。
 
 ---
 
