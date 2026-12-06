@@ -115,12 +115,12 @@ CaptureCoordinator（取词 → 查询 → 弹窗栈）
   └─ IQueryService 装饰器链
         DictionaryQueryService   本地词库命中即返回（≈1 ms）
           → CachedQueryService   MemoryCache + 取消在途请求
-            → DeepSeekQueryService  OpenAI 兼容 /chat/completions（SSE 流式）
+            → ChatQueryService   OpenAI 兼容 /chat/completions（SSE 流式）
 ```
 
-- **提示词编排在本地**：`DeepSeekQueryService.BuildSystemPrompt()` 拼「内置规则 + 回答语言 + 用户自定义提示词」，几十行字符串，没有中间层。
+- **提示词编排在本地**：`ChatQueryService.BuildSystemPrompt()` 拼「内置规则 + 回答语言 + 用户自定义提示词」，几十行字符串，没有中间层。
 - **状态全在本机**：`config.json` 与运行数据（`history.db` 历史留 500 条、`dict\stardict.db` 词库、`logs\` 按天滚动、`uitest\` 自检图）同目录。绿色版跟着 exe 走，程序目录不可写时才退回 `%LocalAppData%\EntryLens`；安装版固定放 `%AppData%\EntryLens`——安装根目录会被覆盖安装清空，不能放里面。可用环境变量 `ENTRYLENS_DATA` 另行指定。卸载/删文件夹等于清理干净。不上传、不同步。
-- **密钥由用户持有**：设置页填端点与 Key，留空回退环境变量 `DEEPSEEK_API_KEY`。
+- **多服务商、Key 由用户持有**：`ProviderCatalog` 内置 16 家 OpenAI 兼容服务商（国外 7 家 + 国内 9 家）+ 自定义，界面只暴露「服务商 + 模型」，地址按厂商自动填；Key 按厂商分别存，留空回退该厂商的环境变量（如 `DEEPSEEK_API_KEY`）。各家在协议上的差异（`max_tokens` / `max_completion_tokens`、认不认 `thinking`）用「先按习惯发、被 400 顶回来改参数重发一次」处理，不维护差异表。
 
 **为什么最终没有做服务端**（初期构想是 Python/FastAPI Agent，把 prompt 编排、缓存策略、SOP 知识、评测集放在服务端，与 WMS 业务 Agent 复用）：
 
@@ -185,7 +185,8 @@ CaptureCoordinator（取词 → 查询 → 弹窗栈）
 - [x] L1 UIA 取词
 - [x] L2 剪贴板探测（序号比对 + 忽略标记防污染，详见第 11 节修订）
 - [x] 不抢焦点弹窗 + 多屏定位 + PerMonitorV2
-- [x] 对接一个大模型 API，流式返回（DeepSeek V4 Flash，关思考模式）
+- [x] 对接大模型 API，流式返回（默认 DeepSeek Flash，关思考模式）
+- [x] 多服务商（1.1.4）：16 家 OpenAI 兼容接口 + 自定义，界面只选「服务商 + 模型」；Key 分厂商存；模型列表可从 `/models` 实时刷新
 
 ### v1
 - [x] L3 截屏框选 + OCR（默认微信 OCR，可自选引擎，失败有明确原因反馈）

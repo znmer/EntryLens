@@ -105,10 +105,11 @@ EntryLens/
     ImageTextService.cs      截图 → 选定 OCR 引擎（不可用自动换另一个）
     Ocr/                     ITextRecognizer + WeChatOcr / RapidOcr + OcrOutcome
     IQueryService.cs         查询接口（调用方只认它；实现链见下三行）
-    DeepSeekQueryService.cs  OpenAI 兼容流式接口 + 系统提示词（语言/自定义提示词）
+    ProviderCatalog.cs       内置 16 家服务商 + 每家常用模型；接口地址、Key 申请入口、参数习惯都在这里
+    ChatQueryService.cs      OpenAI 兼容流式接口 + 系统提示词；参数被拒时按错误文本改一次重发
     CachedQueryService.cs    LRU 缓存装饰器
     DictionaryQueryService.cs 内置/本地词典优先
-    AppSettings.cs           config.json 读写 + 版本迁移（当前 ConfigVersion=2）
+    AppSettings.cs           config.json 读写 + 版本迁移（当前 ConfigVersion=3）
     AutoStartService.cs      HKCU Run 项目（旧值名 `TermQueryTool` 清理）
     TrayService.cs           托盘图标/菜单
     DiagnosticsService.cs    一键导出 zip（日志+系统信息+脱敏配置）
@@ -144,7 +145,14 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
 7. **单实例**：`Local\EntryLens.SingleInstance` Mutex + `FindWindow("EntryLens")` + 自定义消息 `EntryLens.ShowWindow` 唤醒已有实例。
 8. **界面结构（0.10.0 起）**：只有一个窗口（`MainWindow` 外壳），左侧 `ListBox` 当标签栏、右侧 `ContentControl` 放页面。页面是 `UserControl`（`Views/`），由 DI 以 Transient 注册、`MainWindow` 用字典缓存复用（历史页要保留选中项）。页面**只改配置并触发 `SettingsChanged`**，主题/热键/鼠标钩子的重新应用统一在 `MainWindow.ApplyAll()` 里做——不要在各页面里自己注册热键。
    外壳是**三列**：`NavColumn`（默认 232，Min 180 / Max 420）+ 7px 分割列 + 内容列。分割列里 1px 线贴左（与色差缝对齐）+ 透明 `GridSplitter`；`GridSplitter` 必须直接挂在被它调整的那个 Grid 上，套嵌套 Grid 会「能按能捕获但拖不动」。宽度松手写 `NavWidth`。
-9. **保存策略**：没有「保存」按钮。开关/下拉即时写盘；文本框失焦校验后写盘，非法值回滚并提示。新增设置项时记得在写盘处清 `IMemoryCache`（换模型/Key/提示词会让旧答案失效）。
+9. **保存策略**：没有「保存」按钮。开关/下拉即时写盘；文本框失焦校验后写盘，非法值回滚并提示。新增设置项时记得在写盘处清 `IMemoryCache`（换厂商/模型/Key/提示词会让旧答案失效）。
+10. **多服务商（1.1.4 起）**：`Services/ProviderCatalog.cs` 是唯一出处，界面只暴露「服务商 + 模型」。
+    - 加一家新厂商：在 `All` 里补一条（Id / 名称 / `BaseUrl` / Key 申请页 / 文档 / Key 前缀 / 三个 flag / 常用模型），UI 自动出现，别在页面里写 `if`。
+    - 三个 flag：`SupportsModelList`（有没有 `/models`）、`DisableThinking`（认不认 `thinking:{type:"disabled"}`）、`PreferMaxCompletionTokens`（先发 `max_completion_tokens` 还是 `max_tokens`）。填错不会崩——`ChatQueryService` 收到 400 会读错误文本改参数重发一次。
+    - `ModelsEndpointFor()` 按「去掉末尾 `/chat/completions` 再拼 `/models`」派生。**不要用 `new Uri(base, "/models")`，那会丢掉 `/v1`**。
+    - Key 按厂商分别存在 `ApiKeys`（键是 `ProviderId`），`ApiKey` 只留给「自定义」。
+    - 老配置靠 `MatchByEndpoint()` 认领厂商（按 `BaseUrl` 前缀、长地址优先）；认不出来的落到 `custom`，不能默认成 DeepSeek——那会把别家的地址悄悄改掉。
+    - 自检：`--uitest` 里的 `CheckProviderSwitchAsync` 会切到 Kimi 再切回来，验证「地址/模型跟着换、Key 各自保留」。
 10. **历史**：`CaptureCoordinator.QueryAndShowAsync` 在流结束时把「查询词 + 完整答案 + 来源 + 前台进程名」交给 `HistoryService.Add`（后台线程）。只记有内容的回答，取消/失败不留记录。
 
 11. **启动时先有窗口句柄，才有热键**（0.11.9 修过的坑）：热键、鼠标钩子、单实例唤回、全屏守门都挂在 `MainWindow.SourceInitialized` 上，而该事件只在 HWND 创建时触发一次。开机自启「只进托盘」的分支如果不调 `Show()`，句柄就一直不存在 → 托盘有图标但按快捷键毫无反应，点一次图标显示窗口后才恢复。
@@ -160,12 +168,14 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `ConfigVersion` | 2 | 配置版本，Load 时迁移 |
+| `ConfigVersion` | 3 | 配置版本，Load 时迁移 |
 | `HotKeyModifiers` / `HotKeyVk` | 0 / 119 | 热键（Alt=1 Ctrl=2 Shift=4 Win=8；F8=0x77） |
 | `MouseTriggerEnabled` / `MouseTriggerButtons` | false / 2 | 鼠标触发（中键=1，侧键后退=2，前进=4） |
-| `ApiEndpoint` | DeepSeek chat/completions | OpenAI 兼容端点 |
-| `ApiKey` | "" | 留空回退环境变量 `DEEPSEEK_API_KEY` |
-| `TextModel` | `deepseek-v4-flash` | 文本模型 |
+| `ProviderId` | `deepseek` | 服务商标识（见 `ProviderCatalog`），空/未知视为 `custom` |
+| `ApiEndpoint` | DeepSeek chat/completions | 完整端点，切厂商时由界面写入 |
+| `ApiKeys` | `{}` | 按厂商存的 Key（键 = `ProviderId`） |
+| `ApiKey` | "" | 只给「自定义」用；老配置的 Key 会迁进 `ApiKeys` |
+| `TextModel` | `deepseek-flash` | 文本模型 |
 | `MaxTokens` | 400 | 单次回答长度 |
 | `AnswerLanguage` | `Chinese` | 中文 / English |
 | `CustomPrompt` | "" | 追加到系统提示词 |
@@ -227,8 +237,11 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - 目录里留着上一版 nupkg 时，`vpk` 会自动生成 `-delta.nupkg`（实测 1.1.0→1.1.1 只 409KB）。重打同一个版本号会报错，先删 `releases\` 或升版本。
 4. 想给安装加「选目录」这一步：`dev.bat wizard`。它把 `releases\EntryLens-win-Setup.exe` 拷进 `EntryLens.Setup\embed\`，编译 net48 向导，产出 `dist\EntryLens-Setup.exe`（约 158MB，和官方安装包差不多大，因为内嵌了同一个包）。
    - **顺序不能反**：先 `pack` 再 `wizard`，否则内嵌的是上一版安装包，用户装出来还是旧版本。
-   - 自查：`dist\EntryLens-Setup.exe --shot <png>` 拍界面；`--auto "<目录>" "<结果文件>"` 不点界面直接装一遍，结果文件里写「成功：<目录>」或失败原因。
+   - **`wizard` 里必须 `-t:Rebuild`**：换了 `embed\` 里的 150MB 包之后，增量编译会认为资源没变直接跳过，产物还是旧包、体积也几乎不变（实测差 12KB 就能看出来）。踩过一次，装出来版本号对不上。
+   - 自查：`dist\EntryLens-Setup.exe --shot <png>` 拍第一屏；`--shotdone <png> [目录]` 拍「安装完成」那屏（不真装）；`--shortcut "<目录>" <1|0>` 只跑勾选项那步；`--auto "<目录>" "<结果文件>"` 不点界面直接装一遍，结果文件里写「成功：<目录>」或失败原因。
    - **官方 `Setup.exe` 不接受自定义目录**（它永远装 `%LocalAppData%\EntryLens`）；只有 `--installto` 参数能改。向导干的就是把这个参数包成界面，同时读卸载项的 `InstallLocation` 作为默认值——否则用户重装一次就在机器上留两份。
+   - 界面只有两屏：装到哪 / 安装完成。**别往里加说明文字**（用户明确要求过）。完成屏的两个勾选项：桌面快捷方式默认勾、立即启动默认不勾。
+   - 桌面快捷方式：Velopack 没有关掉它的参数（`Setup.exe` 只认 `--silent/-v/-l/-t`），所以安装时它一定会建。向导的做法是装完之后按勾选**补建或删除** `桌面\EntryLens.lnk`，补建走 `WScript.Shell` COM（`Type.GetTypeFromProgID` + 反射，net48 别用 dynamic）。
 5. 本地 `git commit`；上传 Release：
    - `git push`（`github.com:443` 时好时坏，不行走 Git Data API）。
    - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。

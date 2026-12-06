@@ -2,7 +2,7 @@ namespace EntryLens.Services;
 
 /// <summary>
 /// AI 查询统一抽象。调用方只依赖此接口，本地词典 / 云端大模型 / 服务端 Agent 可整条替换。
-/// 实现链（见 App.ConfigureServices）：DictionaryQueryService → CachedQueryService → DeepSeekQueryService。
+/// 实现链（见 App.ConfigureServices）：DictionaryQueryService → CachedQueryService → ChatQueryService。
 /// </summary>
 public interface IQueryService
 {

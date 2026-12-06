@@ -10,15 +10,24 @@ using EntryLens.Services.Ocr;
 namespace EntryLens.Views;
 
 /// <summary>
-/// 模型：接口地址、API Key、文本模型、回答长度、连通性测试、回答语言、额外提示词、截图识别引擎。
+/// 模型：服务商、模型、Key、连通性测试、回答语言与长度、额外提示词、截图识别引擎。
 ///
-/// 保存策略：文本框在失焦时提交并校验 —— 边打边存会把「输了一半的地址」写进配置，
-/// 但也没有「保存」按钮（和 Win11 设置一致）。
+/// 界面上只让用户选「服务商 + 模型」，接口地址按厂商自动填，藏在「接口地址」按钮后面——
+/// 多数人不需要知道地址，改中转或自建网关的人才需要。
+///
+/// 保存策略：下拉即存；可编辑的模型框与 Key 在失焦时提交并校验 ——
+/// 边打边存会把「输了一半的地址」写进配置，但也没有「保存」按钮（和 Win11 设置一致）。
 /// </summary>
 public partial class ModelPage : UserControl
 {
+    /// <summary>国内厂商排在前面：这个软件的用户大多在国内。</summary>
+    private static readonly HashSet<string> DomesticIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "deepseek", "moonshot", "zhipu", "dashscope", "ark", "minimax", "hunyuan", "qianfan", "siliconflow",
+    };
+
     private readonly AppSettings _settings;
-    private readonly DeepSeekQueryService _ai;
+    private readonly ChatQueryService _ai;
     private readonly OcrEngineRegistry _ocr;
     private readonly IMemoryCache _cache;
 
@@ -26,7 +35,7 @@ public partial class ModelPage : UserControl
 
     public event Action? SettingsChanged;
 
-    public ModelPage(AppSettings settings, DeepSeekQueryService ai, OcrEngineRegistry ocr, IMemoryCache cache)
+    public ModelPage(AppSettings settings, ChatQueryService ai, OcrEngineRegistry ocr, IMemoryCache cache)
     {
         _settings = settings;
         _ai = ai;
@@ -34,63 +43,265 @@ public partial class ModelPage : UserControl
         _cache = cache;
 
         InitializeComponent();
-        Load();
+
+        LoadProviders();
+        LoadInterface();
+        LoadAnswer();
+        LoadOcrEngines();
         RefreshWelcome();
     }
 
-    /// <summary>
-    /// 没 Key 就把引导卡摆出来，有 Key 就收起来。
-    ///
-    /// 为什么不做「首次启动才显示一次」的标记：没 Key 的软件根本用不了，
-    /// 每次启动都提示不算打扰；而有 Key 的人永远看不到它，不需要额外状态。
-    /// </summary>
-    private void RefreshWelcome()
-        => WelcomeBanner.Visibility = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+    // ===== 服务商与模型 =====
 
-    private void OpenKeyPortal_Click(object sender, RoutedEventArgs e)
+    private void LoadProviders()
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "https://platform.deepseek.com/api_keys",
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "打开 Key 申请页失败");
-            SetTestResult("没能打开浏览器，请手动访问 platform.deepseek.com。", State.Warning);
-        }
+        var providers = ProviderCatalog.All
+            .OrderBy(p => DomesticIds.Contains(p.Id) ? 0 : 1)
+            .Append(ProviderCatalog.Custom)
+            .ToList();
+
+        ProviderBox.ItemsSource = providers;
     }
 
-    private void Load()
+    /// <summary>把当前配置铺回「接口」卡片。</summary>
+    private void LoadInterface()
     {
         _loading = true;
 
+        var provider = _settings.Provider;
+        ProviderBox.SelectedItem = (ProviderBox.ItemsSource as IEnumerable<ProviderPreset>)?
+            .FirstOrDefault(p => p.Id == provider.Id) ?? ProviderCatalog.Custom;
+
         EndpointBox.Text = _settings.ApiEndpoint;
 
-        var effectiveKey = _settings.EffectiveApiKey;
-        if (!string.IsNullOrWhiteSpace(effectiveKey))
-            ApiKeyBox.Password = effectiveKey;
+        ApiKeyBox.Password = _settings.KeyFor(provider.Id);
+        KeyHint.Text = BuildKeyHint(provider);
 
-        KeyHint.Text = string.IsNullOrWhiteSpace(_settings.ApiKey)
-            ? (string.IsNullOrWhiteSpace(effectiveKey)
-                ? "还没有 Key。填写后才能查询；也可以改用环境变量 DEEPSEEK_API_KEY。"
-                : "当前用的是环境变量 DEEPSEEK_API_KEY。")
-            : "Key 保存在程序目录的 config.json（明文），请勿外传这个文件夹。";
+        LoadModels(provider);
 
-        TextModelBox.Text = _settings.TextModel;
-        MaxTokensBox.Text = _settings.MaxTokens.ToString();
-
-        LanguageBox.SelectedIndex = _settings.AnswerLanguage == AnswerLanguage.English ? 1 : 0;
-        CustomPromptBox.Text = _settings.CustomPrompt ?? string.Empty;
-
-        LoadOcrEngines();
+        RefreshModelsBtn.IsEnabled = ProviderCatalog.ModelsEndpointFor(_settings.ApiEndpoint) is not null;
 
         _loading = false;
+    }
+
+    private string BuildKeyHint(ProviderPreset provider)
+    {
+        var stored = _settings.KeyFor(provider.Id);
+        var fromEnv = string.IsNullOrWhiteSpace(stored) && !string.IsNullOrWhiteSpace(_settings.EffectiveApiKey);
+
+        if (fromEnv)
+            return $"当前用的是环境变量 {_settings.ProviderEnvVarName}。";
+
+        if (provider.Id == ProviderCatalog.CustomId)
+            return "填你自己接口的 Key；明文存在 config.json。";
+
+        return $"{provider.KeyHint}；明文存在 config.json。";
+    }
+
+    /// <summary>
+    /// 铺模型下拉。命中预设就选中（显示友好名），否则把原始 model id 填进输入框 ——
+    /// 用户手填过的模型名要能原样看到，不能悄悄被换掉。
+    /// </summary>
+    private void LoadModels(ProviderPreset provider)
+    {
+        var model = _settings.TextModel;
+
+        ModelBox.ItemsSource = provider.Models.Length > 0
+            ? provider.Models
+            : Array.Empty<ModelPreset>();
+
+        var preset = provider.Models.FirstOrDefault(m => string.Equals(m.Id, model, StringComparison.Ordinal));
+        if (preset is not null)
+        {
+            ModelBox.SelectedItem = preset;
+            ModelBox.Text = preset.Label;
+        }
+        else
+        {
+            ModelBox.SelectedItem = null;
+            ModelBox.Text = model;
+        }
+
+        UpdateModelHint();
+    }
+
+    private void Provider_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (ProviderBox.SelectedItem is not ProviderPreset provider)
+            return;
+
+        if (provider.Id == _settings.ProviderId)
+            return;
+
+        // 先把输入框里还没失焦的 Key 存给旧厂商，切回来时才不会丢
+        _settings.SetKey(_settings.ProviderId, ApiKeyBox.Password);
+
+        _settings.ProviderId = provider.Id;
+
+        if (provider.Id != ProviderCatalog.CustomId)
+        {
+            _settings.ApiEndpoint = provider.ChatEndpoint;
+
+            // 当前模型不在新厂商的预设里，就用它的第一个（各家的模型名互不通用）
+            if (provider.Models.Length > 0 &&
+                !provider.Models.Any(m => string.Equals(m.Id, _settings.TextModel, StringComparison.Ordinal)))
+            {
+                _settings.TextModel = provider.Models[0].Id;
+            }
+        }
+
+        LoadInterface();
+        Commit($"已切换到 {provider.Name}");
+    }
+
+    /// <summary>
+    /// 下拉选中一项：显示说明并立刻存（不必等失焦）。
+    /// 延后一拍再读 Text——SelectionChanged 比文本框更新早，当场比较会永远不相等，
+    /// 结果就是「选了没保存，非得点别处才生效」。
+    /// </summary>
+    private void Model_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateModelHint();
+
+        if (_loading)
+            return;
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_loading)
+                return;
+
+            if (ModelBox.SelectedItem is not ModelPreset preset)
+                return;
+
+            if (!string.Equals(ModelBox.Text, preset.Label, StringComparison.Ordinal))
+                return;
+
+            if (preset.Id == _settings.TextModel)
+                return;
+
+            _settings.TextModel = preset.Id;
+            Commit("模型已切换");
+        }), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void Model_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        var value = ModelBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            ModelBox.Text = _settings.TextModel;
+            SetTestResult("模型名不能为空。", State.Warning);
+            return;
+        }
+
+        // 选中预设时框里是友好名，要换回真正的 model id
+        var id = ModelBox.SelectedItem is ModelPreset preset &&
+                 string.Equals(value, preset.Label, StringComparison.Ordinal)
+            ? preset.Id
+            : value;
+
+        if (id == _settings.TextModel)
+            return;
+
+        _settings.TextModel = id;
+        Commit("模型已切换");
+    }
+
+    private void UpdateModelHint()
+    {
+        var text = ModelBox.Text.Trim();
+
+        if (ModelBox.SelectedItem is ModelPreset preset &&
+            string.Equals(text, preset.Label, StringComparison.Ordinal))
+        {
+            ModelHint.Text = string.IsNullOrEmpty(preset.Note)
+                ? $"发送的模型名 {preset.Id}"
+                : $"{preset.Note}；发送的模型名 {preset.Id}";
+            return;
+        }
+
+        ModelHint.Text = string.IsNullOrWhiteSpace(text)
+            ? "填模型名，或从列表里选一个。"
+            : $"发送的模型名 {text}";
+    }
+
+    // ===== 模型列表刷新 =====
+
+    private async void RefreshModels_Click(object sender, RoutedEventArgs e)
+    {
+        var url = ProviderCatalog.ModelsEndpointFor(_settings.ApiEndpoint);
+        if (url is null)
+        {
+            SetTestResult("这个地址推不出模型列表，只能手填模型名。", State.Warning);
+            return;
+        }
+
+        var key = string.IsNullOrWhiteSpace(ApiKeyBox.Password)
+            ? _settings.EffectiveApiKey
+            : ApiKeyBox.Password;
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            SetTestResult("先填 Key，再刷新列表。", State.Warning);
+            return;
+        }
+
+        RefreshModelsBtn.IsEnabled = false;
+        SetTestResult("正在读取模型列表…", State.Normal);
+
+        try
+        {
+            var ids = await _ai.FetchModelsAsync(url, key);
+            if (ids.Count == 0)
+            {
+                SetTestResult("接口没有返回模型，可能不支持列表。", State.Warning);
+                return;
+            }
+
+            var provider = _settings.Provider;
+            var current = _settings.TextModel;
+
+            // 预设里有的沿用友好名，没有的直接用 id
+            var models = ids
+                .Select(id => provider.Models.FirstOrDefault(m => m.Id == id) ?? new ModelPreset(id, id))
+                .ToList();
+
+            _loading = true;
+            ModelBox.ItemsSource = models;
+            var hit = models.FirstOrDefault(m => m.Id == current);
+            ModelBox.SelectedItem = hit;
+            ModelBox.Text = hit is not null ? hit.Label : current;
+            _loading = false;
+
+            UpdateModelHint();
+
+            SetTestResult($"从接口读到 {ids.Count} 个模型，列表已更新。", State.Success);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "刷新模型列表失败");
+            SetTestResult($"没读成：{ex.Message}", State.Error);
+        }
+        finally
+        {
+            RefreshModelsBtn.IsEnabled = true;
+        }
+    }
+
+    // ===== 接口地址（展开才显示） =====
+
+    private void Advanced_Click(object sender, RoutedEventArgs e)
+    {
+        var expand = AdvancedPanel.Visibility != Visibility.Visible;
+        AdvancedPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+        AdvancedBtn.Content = expand ? "收起" : "接口地址";
     }
 
     // ===== 截图识别引擎 =====
@@ -154,7 +365,57 @@ public partial class ModelPage : UserControl
         SetThemeForeground(OcrHint, "TextFillColorSecondaryBrush", Color.FromRgb(0x60, 0x60, 0x60));
     }
 
-    // ===== 提交 =====
+    // ===== 欢迎引导 =====
+
+    /// <summary>
+    /// 没 Key 就把引导卡摆出来，有 Key 就收起来。
+    ///
+    /// 为什么不做「首次启动才显示一次」的标记：没 Key 的软件根本用不了，
+    /// 每次启动都提示不算打扰；而有 Key 的人永远看不到它，不需要额外状态。
+    /// </summary>
+    private void RefreshWelcome()
+    {
+        WelcomeBanner.Visibility = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        var provider = _settings.Provider;
+        WelcomeHint.Text = provider.Id == ProviderCatalog.CustomId
+            ? "在下面填好接口地址与 Key，点「测试」确认能用。"
+            : $"在 {provider.Name} 官网创建 Key，粘到下面，点「测试」确认。";
+    }
+
+    private void OpenKeyPortal_Click(object sender, RoutedEventArgs e)
+    {
+        var provider = _settings.Provider;
+        var url = string.IsNullOrWhiteSpace(provider.KeyUrl)
+            ? "https://platform.deepseek.com/api_keys"
+            : provider.KeyUrl;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开 Key 申请页失败");
+            SetTestResult("没能打开浏览器，请手动访问服务商官网。", State.Warning);
+        }
+    }
+
+    // ===== 回答设置 =====
+
+    private void LoadAnswer()
+    {
+        _loading = true;
+
+        MaxTokensBox.Text = _settings.MaxTokens.ToString();
+
+        LanguageBox.SelectedIndex = _settings.AnswerLanguage == AnswerLanguage.English ? 1 : 0;
+        CustomPromptBox.Text = _settings.CustomPrompt ?? string.Empty;
+
+        _loading = false;
+    }
 
     private void Endpoint_LostFocus(object sender, RoutedEventArgs e)
     {
@@ -174,6 +435,19 @@ public partial class ModelPage : UserControl
         }
 
         _settings.ApiEndpoint = value;
+
+        // 地址换到别家去了就跟着换厂商；认不出来的落到「自定义」，
+        // 否则界面显示 DeepSeek 而请求打到别处，出了错很难看出来
+        var matched = ProviderCatalog.MatchByEndpoint(value);
+        var targetId = matched?.Id ?? ProviderCatalog.CustomId;
+        if (targetId != _settings.ProviderId)
+        {
+            _settings.ProviderId = targetId;
+            LoadInterface();
+        }
+
+        RefreshModelsBtn.IsEnabled = ProviderCatalog.ModelsEndpointFor(_settings.ApiEndpoint) is not null;
+
         Commit("接口地址已更新");
     }
 
@@ -183,31 +457,12 @@ public partial class ModelPage : UserControl
             return;
 
         var value = ApiKeyBox.Password;
-        if (value == _settings.ApiKey)
+        if (value == _settings.KeyFor(_settings.ProviderId))
             return;
 
-        _settings.ApiKey = value;
+        _settings.SetKey(_settings.ProviderId, value);
+        KeyHint.Text = BuildKeyHint(_settings.Provider);
         Commit(string.IsNullOrWhiteSpace(value) ? "Key 已清空" : "Key 已更新");
-    }
-
-    private void Model_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (_loading)
-            return;
-
-        var value = TextModelBox.Text.Trim();
-        if (value == _settings.TextModel)
-            return;
-
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            SetTestResult("模型名不能为空。", State.Warning);
-            TextModelBox.Text = _settings.TextModel;
-            return;
-        }
-
-        _settings.TextModel = value;
-        Commit("模型已切换");
     }
 
     private void MaxTokens_LostFocus(object sender, RoutedEventArgs e)
@@ -255,7 +510,7 @@ public partial class ModelPage : UserControl
         Commit("回答语言已切换");
     }
 
-    /// <summary>写盘 + 清缓存（换 Key/模型/提示词后必须清，否则会命中旧答案）+ 通知外壳。</summary>
+    /// <summary>写盘 + 清缓存（换厂商/模型/Key/提示词后必须清，否则会命中旧答案）+ 通知外壳。</summary>
     private void Commit(string message)
     {
         _settings.Save();
@@ -263,8 +518,8 @@ public partial class ModelPage : UserControl
         if (_cache is MemoryCache mc)
             mc.Compact(1.0);
 
-        Log.Information("模型页设置已保存：端点={Endpoint} 模型={Model} 语言={Lang} 提示词={HasPrompt}",
-            _settings.ApiEndpoint, _settings.TextModel, _settings.AnswerLanguage,
+        Log.Information("模型页设置已保存：厂商={Provider} 端点={Endpoint} 模型={Model} 语言={Lang} 提示词={HasPrompt}",
+            _settings.ProviderId, _settings.ApiEndpoint, _settings.TextModel, _settings.AnswerLanguage,
             !string.IsNullOrEmpty(_settings.CustomPrompt));
 
         SetTestResult(message, State.Normal);

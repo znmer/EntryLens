@@ -9,21 +9,25 @@ using System.Windows.Forms;
 namespace EntryLens.SetupWizard;
 
 /// <summary>
-/// 安装向导：让用户选装到哪，然后把内嵌的官方安装包以 --installto 静默拉起。
-/// 界面和提示都在这一层，官方安装包保持原样（自动更新、卸载都由它负责）。
+/// 安装向导：两屏。第一屏只问装到哪，第二屏是「安装完成」加两个勾选项。
+/// 底下仍是官方安装包（--installto 静默拉起），自动更新与卸载都由它负责。
 /// </summary>
 internal sealed class MainForm : Form
 {
     private const string SetupResource = "EntryLens-win-Setup.exe";
     private const string StubName = "EntryLens.exe";
+    private const string ShortcutName = "EntryLens.lnk";
 
+    private readonly Label _pathLabel = new Label();
     private readonly TextBox _path = new TextBox();
     private readonly Button _browse = new Button();
-    private readonly Button _primary = new Button();
-    private readonly Button _cancel = new Button();
-    private readonly Label _hint = new Label();
     private readonly Label _status = new Label();
     private readonly ProgressBar _progress = new ProgressBar();
+    private readonly Label _doneTitle = new Label();
+    private readonly CheckBox _desktopShortcut = new CheckBox();
+    private readonly CheckBox _launchNow = new CheckBox();
+    private readonly Button _primary = new Button();
+    private readonly Button _cancel = new Button();
 
     private bool _busy;
     private string? _installedTo;
@@ -43,15 +47,12 @@ internal sealed class MainForm : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(452, 162);
+        ClientSize = new Size(452, 148);
         Icon = LoadAppIcon();
 
-        var label = new Label
-        {
-            Text = "安装位置",
-            AutoSize = true,
-            Location = new Point(12, 17),
-        };
+        _pathLabel.Text = "安装位置";
+        _pathLabel.AutoSize = true;
+        _pathLabel.Location = new Point(12, 17);
 
         _path.Location = new Point(76, 14);
         _path.Size = new Size(292, 23);
@@ -64,46 +65,50 @@ internal sealed class MainForm : Form
         _browse.Click += Browse_Click;
         _browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
-        _hint.Text = @"不需要管理员权限。别选 Program Files 这类系统文件夹。";
-        _hint.ForeColor = SystemColors.GrayText;
-        _hint.Location = new Point(12, 44);
-        _hint.Size = new Size(428, 18);
-        _hint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-
-        var sizeHint = new Label
-        {
-            Text = @"装完占 400MB 左右，大概要一分钟。",
-            ForeColor = SystemColors.GrayText,
-            Location = new Point(12, 62),
-            Size = new Size(428, 18),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
-
-        _progress.Location = new Point(12, 88);
-        _progress.Size = new Size(428, 6);
+        _progress.Location = new Point(12, 52);
+        _progress.Size = new Size(428, 4);
         _progress.Visible = false;
         _progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
         _status.Text = "";
-        _status.Location = new Point(12, 98);
-        _status.Size = new Size(428, 20);
+        _status.Location = new Point(12, 58);
+        _status.Size = new Size(428, 18);
         _status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
+        _doneTitle.Text = "安装完成";
+        _doneTitle.Font = new Font(Font.FontFamily, 11.5F, FontStyle.Bold);
+        _doneTitle.AutoSize = true;
+        _doneTitle.Location = new Point(12, 18);
+        _doneTitle.Visible = false;
+
+        _desktopShortcut.Text = "添加桌面快捷方式";
+        _desktopShortcut.AutoSize = true;
+        _desktopShortcut.Checked = true;
+        _desktopShortcut.Location = new Point(12, 52);
+        _desktopShortcut.Visible = false;
+
+        _launchNow.Text = "立即启动";
+        _launchNow.AutoSize = true;
+        _launchNow.Checked = false;
+        _launchNow.Location = new Point(12, 80);
+        _launchNow.Visible = false;
+
         _primary.Text = "安装";
-        _primary.Location = new Point(352, 124);
+        _primary.Location = new Point(352, 108);
         _primary.Size = new Size(88, 32);
         _primary.Click += Primary_Click;
         _primary.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
 
         _cancel.Text = "取消";
-        _cancel.Location = new Point(256, 124);
+        _cancel.Location = new Point(256, 108);
         _cancel.Size = new Size(88, 32);
         _cancel.DialogResult = DialogResult.Cancel;
         _cancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
 
         Controls.AddRange(new Control[]
         {
-            label, _path, _browse, _hint, sizeHint, _progress, _status, _primary, _cancel,
+            _pathLabel, _path, _browse, _progress, _status,
+            _doneTitle, _desktopShortcut, _launchNow, _primary, _cancel,
         });
         AcceptButton = _primary;
         CancelButton = _cancel;
@@ -152,30 +157,24 @@ internal sealed class MainForm : Form
 
     private async void Primary_Click(object? sender, EventArgs e)
     {
+        if (_busy) return;
+
         if (_installedTo is string done)
         {
-            LaunchApp(done);
+            ApplyShortcutChoice(done);
+            var launch = _launchNow.Checked;
+            Close();
+            if (launch) LaunchApp(done);
             return;
         }
-
-        if (_busy) return;
 
         var target = Normalize(_path.Text);
         if (!TryPrepare(target, out var problem))
         {
-            Warn(problem);
+            MessageBox.Show(this, problem, "安装位置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _path.Focus();
+            _path.SelectAll();
             return;
-        }
-
-        if (File.Exists(Path.Combine(target, StubName)))
-        {
-            var answer = MessageBox.Show(this,
-                target + " 里已经有 EntryLens。\r\n\r\n继续会覆盖程序文件，设置和历史不动。",
-                "已经装过",
-                MessageBoxButtons.OKCancel,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1);
-            if (answer != DialogResult.OK) return;
         }
 
         await InstallAsync(target);
@@ -184,7 +183,7 @@ internal sealed class MainForm : Form
     private async Task InstallAsync(string target)
     {
         SetBusy(true);
-        _status.Text = "正在解压安装包…";
+        _status.Text = "正在解压…";
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Maximum = 100;
         _progress.Value = 0;
@@ -196,7 +195,7 @@ internal sealed class MainForm : Form
             setupPath = await Task.Run(() => Extract());
 
             _progress.Style = ProgressBarStyle.Marquee;
-            _status.Text = "正在安装，大概要一分钟…";
+            _status.Text = "正在安装…";
 
             var code = await RunSetupAsync(setupPath, target);
             if (code != 0)
@@ -205,30 +204,48 @@ internal sealed class MainForm : Form
                 return;
             }
 
-            _installedTo = target;
             _progress.Visible = false;
-            _status.Text = "装好了。";
-            _path.ReadOnly = true;
-            _browse.Enabled = false;
-            _primary.Text = "打开 EntryLens";
-            _cancel.Text = "关闭";
-            _hint.Text = target + @" 里的程序可以随时从「设置 → 应用」卸载。";
+            _status.Text = "";
+
+            if (AutoInstall is { Length: > 0 })
+            {
+                _installedTo = target;
+                return;
+            }
+
+            EnterDoneState(target);
         }
         catch (Exception ex)
         {
             _progress.Visible = false;
-            _status.Text = "没装成。";
-            MessageBox.Show(this,
-                ex.Message + "\r\n\r\n如果一直失败，可以直接用 EntryLens-win-Setup.exe 安装。",
-                "安装失败",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            _status.Text = "";
+            MessageBox.Show(this, ex.Message, "安装失败",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
             SetBusy(false);
             DeleteQuietly(setupPath);
         }
+    }
+
+    /// <summary>切到「安装完成」这一屏。</summary>
+    private void EnterDoneState(string target)
+    {
+        _installedTo = target;
+
+        _pathLabel.Visible = false;
+        _path.Visible = false;
+        _browse.Visible = false;
+        _status.Visible = false;
+
+        _doneTitle.Visible = true;
+        _desktopShortcut.Visible = true;
+        _launchNow.Visible = true;
+
+        _primary.Text = "完成";
+        _cancel.Visible = false;
+        _primary.Focus();
     }
 
     private string Extract()
@@ -310,6 +327,56 @@ internal sealed class MainForm : Form
 
             return process.ExitCode;
         }
+    }
+
+    // ── 桌面快捷方式 ────────────────────────────────────────
+
+    /// <summary>
+    /// 官方安装包会自己建桌面快捷方式（没有关掉它的参数），
+    /// 所以这里只处理两件事：勾了但没建出来就补一个，没勾就删掉。
+    /// </summary>
+    private void ApplyShortcutChoice(string folder)
+    {
+        var lnk = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            ShortcutName);
+
+        if (!_desktopShortcut.Checked)
+        {
+            DeleteQuietly(lnk);
+            return;
+        }
+
+        if (File.Exists(lnk)) return;
+
+        try
+        {
+            CreateShortcut(lnk, Path.Combine(folder, StubName));
+        }
+        catch
+        {
+            // 建不出来也不该让安装失败
+        }
+    }
+
+    private static void CreateShortcut(string lnkPath, string target)
+    {
+        var shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType is null) return;
+
+        var shell = shellType.InvokeMember("CreateShortcut",
+            BindingFlags.InvokeMethod, null,
+            Activator.CreateInstance(shellType), new object[] { lnkPath });
+
+        if (shell is null) return;
+
+        var type = shell.GetType();
+        type.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shell, new object[] { target });
+        type.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shell,
+            new object[] { Path.GetDirectoryName(target) ?? "" });
+        type.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shell,
+            new object[] { target + ",0" });
+        type.InvokeMember("Save", BindingFlags.InvokeMethod, null, shell, null);
     }
 
     // ── 路径处理 ────────────────────────────────────────────
@@ -419,7 +486,7 @@ internal sealed class MainForm : Form
             if (IsUnder(target, root, true)) return true;
         }
 
-        var systemDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+        var systemDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
         return IsUnder(target, systemDrive, false);
     }
 
@@ -467,24 +534,18 @@ internal sealed class MainForm : Form
 
     // ── 收尾 ────────────────────────────────────────────────
 
-    private void LaunchApp(string folder)
+    private static void LaunchApp(string folder)
     {
         var exe = Path.Combine(folder, StubName);
-        if (!File.Exists(exe))
-        {
-            MessageBox.Show(this, "没找到程序文件，可能被删掉了。重新装一次。",
-                "打开", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
+        if (!File.Exists(exe)) return;
 
         try
         {
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
-            Close();
         }
-        catch (Exception ex)
+        catch
         {
-            MessageBox.Show(this, ex.Message, "打开", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            // 启动失败不该再弹框，用户自己双击就行
         }
     }
 
@@ -505,18 +566,10 @@ internal sealed class MainForm : Form
         var tail = File.Exists(log) ? "\r\n\r\n详细日志：" + log : "";
 
         MessageBox.Show(this,
-            "没装成（错误码 " + code + "）。\r\n\r\n常见原因：目标文件夹被占用、磁盘空间不够。" +
-            "\r\n也可以直接用 EntryLens-win-Setup.exe 安装试试。" + tail,
+            "没装成（错误码 " + code + "）。" + tail,
             "安装失败",
             MessageBoxButtons.OK,
             MessageBoxIcon.Error);
-    }
-
-    private void Warn(string message)
-    {
-        MessageBox.Show(this, message, "安装位置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        _path.Focus();
-        _path.SelectAll();
     }
 
     private void SetBusy(bool busy)
@@ -539,7 +592,22 @@ internal sealed class MainForm : Form
     private static void DeleteQuietly(string? file)
     {
         if (string.IsNullOrEmpty(file)) return;
-        try { File.Delete(file); } catch { }
+        try { if (File.Exists(file)) File.Delete(file); } catch { }
+    }
+
+    /// <summary>自查用：直接摆出「安装完成」这一屏，不真装。</summary>
+    public void ShowDoneForShot(string folder)
+    {
+        _path.Text = folder;
+        EnterDoneState(folder);
+        _launchNow.Checked = false;
+    }
+
+    /// <summary>自查用：只跑「按勾选处理桌面快捷方式」这一步。</summary>
+    public void TestShortcut(string folder, bool wantDesktopShortcut)
+    {
+        _desktopShortcut.Checked = wantDesktopShortcut;
+        ApplyShortcutChoice(folder);
     }
 
     private static Icon? LoadAppIcon()

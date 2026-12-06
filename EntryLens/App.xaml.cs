@@ -255,7 +255,7 @@ public partial class App : Application
         Log.Information("主窗口{State}", startMinimized ? "隐藏到托盘启动" : "已显示");
 
         // 预建连：后台先把到 API 的 TCP/TLS 握好，用户第一次划词少等一截
-        _ = _provider.GetRequiredService<DeepSeekQueryService>().WarmUpAsync();
+        _ = _provider.GetRequiredService<ChatQueryService>().WarmUpAsync();
 
         // UI 停顿监测：卡顿是可查的证据，不靠感觉。日志里出现「界面线程停顿 XXXms（阶段：…）」就能定位
         UiLagMonitor.Start(Dispatcher);
@@ -836,6 +836,29 @@ public partial class App : Application
                         pageScroll.ScrollToTop();
                         await Task.Delay(200);
                     }
+
+                    // 「接口地址」展开态单独拍一张：这个面板平时是收起的，回归图里容易漏
+                    if (key == "model" && main.PageHost.Content is Views.ModelPage modelPage &&
+                        modelPage.FindName("AdvancedBtn") is System.Windows.Controls.Button advancedBtn)
+                    {
+                        advancedBtn.RaiseEvent(new RoutedEventArgs(
+                            System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        await Task.Delay(250);
+                        RenderWindowToPng(main, "uitest-page-model-advanced.png");
+                        Log.Information("UI 自检·接口地址面板：{State}",
+                            (modelPage.FindName("AdvancedPanel") as FrameworkElement)?.Visibility.ToString());
+
+                        advancedBtn.RaiseEvent(new RoutedEventArgs(
+                            System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        await Task.Delay(150);
+                    }
+
+                    // 服务商切换：地址、模型、Key 三者要一起动，切回来 Key 不能丢
+                    if (key == "model")
+                    {
+                        await CheckProviderSwitchAsync();
+                        await Task.Delay(200);
+                    }
                 }
 
                 // 宽窗口自适应：拉宽后设置卡片要跟着贴到右边界，不能留一片死白
@@ -1315,6 +1338,84 @@ public partial class App : Application
         PInvoke.SendInput([input], Marshal.SizeOf<INPUT>());
     }
 
+    /// <summary>
+    /// 切换一次服务商再切回来，验证「地址/模型跟着换、Key 各存各的」。
+    /// 这三件事任何一件没联动，用户就会遇到「选了 Kimi 却打到 DeepSeek」这种怪事。
+    /// </summary>
+    private async Task CheckProviderSwitchAsync()
+    {
+        try
+        {
+            var settings = _provider!.GetRequiredService<AppSettings>();
+            var page = _provider.GetRequiredService<Views.ModelPage>();
+
+            if (page.FindName("ProviderBox") is not System.Windows.Controls.ComboBox box)
+            {
+                Log.Warning("UI 自检·切换服务商：没找到服务商下拉");
+                return;
+            }
+
+            var items = box.Items.Cast<ProviderPreset>().ToList();
+            Log.Information("UI 自检·服务商数量：{Count}", items.Count);
+
+            var beforeProvider = settings.ProviderId;
+            var beforeEndpoint = settings.ApiEndpoint;
+            var beforeModel = settings.TextModel;
+            var beforeKey = settings.KeyFor(beforeProvider);
+
+            var target = items.FirstOrDefault(p => p.Id == "moonshot");
+            if (target is null)
+            {
+                Log.Warning("UI 自检·切换服务商：列表里没有 Kimi");
+                return;
+            }
+
+            box.SelectedItem = target;
+            await Task.Delay(150);
+
+            var switched = settings.ProviderId == "moonshot"
+                && settings.ApiEndpoint.Contains("moonshot.cn", StringComparison.OrdinalIgnoreCase)
+                && settings.TextModel.StartsWith("kimi-", StringComparison.OrdinalIgnoreCase);
+
+            Log.Information("UI 自检·切到 {To}：端点={Endpoint} 模型={Model} 联动正确={Ok}",
+                target.Name, settings.ApiEndpoint, settings.TextModel, switched);
+
+            // 下拉选中即存：选中项不能等到失焦才写盘
+            if (page.FindName("ModelBox") is System.Windows.Controls.ComboBox modelBox &&
+                modelBox.Items.Count > 1 &&
+                modelBox.Items[1] is ModelPreset second)
+            {
+                modelBox.SelectedItem = second;
+                await Task.Delay(200);
+
+                Log.Information("UI 自检·下拉选模型：期望={Expected} 实际={Actual} 一致={Ok}",
+                    second.Id, settings.TextModel, settings.TextModel == second.Id);
+            }
+
+            var back = items.FirstOrDefault(p => p.Id == beforeProvider);
+            if (back is not null)
+            {
+                box.SelectedItem = back;
+                await Task.Delay(150);
+            }
+
+            var restored = settings.ProviderId == beforeProvider
+                && settings.KeyFor(beforeProvider) == beforeKey;
+
+            Log.Information("UI 自检·切回 {Provider}：Key 保留={Ok} 端点={Endpoint}",
+                beforeProvider, restored, settings.ApiEndpoint);
+
+            // 测试走完把原来的端点与模型还回去，别让自检改掉开发机的配置
+            settings.ApiEndpoint = beforeEndpoint;
+            settings.TextModel = beforeModel;
+            settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "UI 自检·切换服务商失败");
+        }
+    }
+
     /// <summary>页面里有 ScrollViewer 就滚到底（验证长页面底部用），返回是否找到。</summary>
     private static bool ScrollPageToEnd(DependencyObject? root)
     {
@@ -1526,18 +1627,18 @@ public partial class App : Application
         services.AddSingleton<CaptureCoordinator>();
 
         // 大模型查询：真实实现 → 缓存 → 本地词典优先（链式装饰，调用方只认 IQueryService）
-        services.AddSingleton<DeepSeekQueryService>();
+        services.AddSingleton<ChatQueryService>();
         services.AddSingleton<LocalDictionaryService>();
         services.AddSingleton<IMemoryCache>(_ => new MemoryCache(new MemoryCacheOptions { SizeLimit = 500 }));
         services.AddSingleton<IQueryService>(sp =>
         {
-            var deepSeek = sp.GetRequiredService<DeepSeekQueryService>();
+            var chat = sp.GetRequiredService<ChatQueryService>();
 
             IQueryService chain = new CachedQueryService(
-                deepSeek,
+                chat,
                 sp.GetRequiredService<IMemoryCache>(),
-                // 换模型/语言/提示词后自动切到新的缓存空间
-                () => deepSeek.CacheNamespace);
+                // 换厂商/模型/语言/提示词后自动切到新的缓存空间
+                () => chat.CacheNamespace);
 
             chain = new DictionaryQueryService(sp.GetRequiredService<LocalDictionaryService>(), chain);
 

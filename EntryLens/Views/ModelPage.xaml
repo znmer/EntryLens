@@ -21,9 +21,9 @@
                         <TextBlock Text="填入 API Key 就能开始"
                                    FontSize="13" FontWeight="SemiBold"
                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <TextBlock Margin="0,6,20,0" TextWrapping="Wrap" FontSize="12"
+                        <TextBlock x:Name="WelcomeHint" Margin="0,6,20,0" TextWrapping="Wrap" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="在 platform.deepseek.com 创建 Key，粘到下面的输入框，点「测试」确认。"/>
+                                   Text="在服务商官网创建 Key，粘到下面的输入框，点「测试」确认。"/>
                     </StackPanel>
                     <ui:Button Grid.Column="1" Content="打开申请页" Height="32" MinWidth="104"
                                VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
@@ -34,9 +34,49 @@
             <TextBlock Text="接口" Style="{StaticResource GroupTitle}" Margin="2,12,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="服务商" Style="{StaticResource SettingTitle}"
+                                   VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" x:Name="ProviderBox" Width="240" Margin="16,0,0,0"
+                                  VerticalAlignment="Center"
+                                  DisplayMemberPath="Name"
+                                  SelectionChanged="Provider_Changed"/>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
                     <StackPanel Margin="16,14">
-                        <TextBlock Text="接口地址" Style="{StaticResource SettingTitle}"/>
-                        <TextBox x:Name="EndpointBox" Margin="0,8,0,0" LostFocus="Endpoint_LostFocus"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="模型" Style="{StaticResource SettingTitle}"
+                                       VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1" x:Name="ModelBox" Width="240" Margin="16,0,0,0"
+                                      VerticalAlignment="Center"
+                                      IsEditable="True"
+                                      DisplayMemberPath="Label"
+                                      SelectionChanged="Model_Changed"
+                                      LostFocus="Model_LostFocus"/>
+                        </Grid>
+
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ModelHint" Style="{StaticResource SettingDescription}"
+                                       TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <ui:Button Grid.Column="1" x:Name="RefreshModelsBtn" Content="刷新列表"
+                                       Height="24" MinWidth="76" Margin="12,0,0,0" Padding="10,0"
+                                       FontSize="12" VerticalAlignment="Center"
+                                       Click="RefreshModels_Click"/>
+                        </Grid>
                     </StackPanel>
 
                     <Border Style="{StaticResource CardDivider}"/>
@@ -46,26 +86,6 @@
                         <TextBlock x:Name="KeyHint" Style="{StaticResource SettingDescription}"/>
                         <PasswordBox x:Name="ApiKeyBox" Margin="0,8,0,0" LostFocus="ApiKey_LostFocus"/>
                     </StackPanel>
-
-                    <Border Style="{StaticResource CardDivider}"/>
-
-                    <Grid Margin="16,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="16"/>
-                            <ColumnDefinition Width="180"/>
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="文本模型" Style="{StaticResource SettingTitle}"/>
-                            <TextBox x:Name="TextModelBox" Margin="0,8,0,0" LostFocus="Model_LostFocus"/>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="回答最大长度（token）" Style="{StaticResource SettingTitle}"/>
-                            <TextBox x:Name="MaxTokensBox" Margin="0,8,0,0" LostFocus="MaxTokens_LostFocus"/>
-                        </StackPanel>
-                    </Grid>
 
                     <Border Style="{StaticResource CardDivider}"/>
 
@@ -82,6 +102,22 @@
                         <ui:Button Grid.Column="1" x:Name="TestBtn" Content="测试" Height="32" MinWidth="96"
                                    Margin="16,0,0,0" VerticalAlignment="Center" Click="TestBtn_Click"/>
                     </Grid>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
+                    <!-- 接口地址收在这里：默认只看得到「服务商 + 模型」，改地址是少数人的需求 -->
+                    <StackPanel Margin="16,10,16,14">
+                        <ui:Button x:Name="AdvancedBtn" Content="接口地址" HorizontalAlignment="Right"
+                                   Height="26" MinWidth="88" Padding="10,0"
+                                   FontSize="12" Click="Advanced_Click"/>
+
+                        <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <TextBox x:Name="EndpointBox" LostFocus="Endpoint_LostFocus"/>
+                            <TextBlock Margin="0,6,0,0" Style="{StaticResource SettingDescription}"
+                                       TextWrapping="Wrap"
+                                       Text="一般不用动。填中转地址或自建网关时才改。"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -89,6 +125,22 @@
             <TextBlock Text="回答" Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="回答最大长度" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock Style="{StaticResource SettingDescription}"
+                                       Text="按 token 算，400 大致是一屏的量。"/>
+                        </StackPanel>
+                        <TextBox Grid.Column="1" x:Name="MaxTokensBox" Width="150" Margin="16,0,0,0"
+                                 VerticalAlignment="Center" LostFocus="MaxTokens_LostFocus"/>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
                     <Grid Margin="16,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

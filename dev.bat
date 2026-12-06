@@ -97,7 +97,8 @@ if not exist "EntryLens.Setup\embed" mkdir "EntryLens.Setup\embed"
 copy /y "releases\EntryLens-win-Setup.exe" "EntryLens.Setup\embed\EntryLens-win-Setup.exe" >nul || goto :pack_fail
 
 echo === 编译向导 ===
-dotnet build "EntryLens.Setup\EntryLens.Setup.csproj" -c Release || goto :pack_fail
+REM 必须 Rebuild：换内嵌安装包后增量编译会把陈旧的资源当"没变"跳过
+dotnet build "EntryLens.Setup\EntryLens.Setup.csproj" -c Release -t:Rebuild || goto :pack_fail
 
 if not exist dist mkdir dist
 copy /y "EntryLens.Setup\bin\Release\net48\EntryLens-Setup.exe" "dist\EntryLens-Setup.exe" >nul || goto :pack_fail

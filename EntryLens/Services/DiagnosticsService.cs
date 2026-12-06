@@ -55,8 +55,9 @@ public sealed class DiagnosticsService
             var redacted = new
             {
                 _settings.ConfigVersion,
+                _settings.ProviderId,
                 _settings.ApiEndpoint,
-                ApiKey = string.IsNullOrWhiteSpace(_settings.ApiKey) ? "" : "***",
+                ApiKey = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey) ? "" : "***",
                 _settings.TextModel,
                 _settings.ImageRecognition,
                 _settings.MaxTokens,

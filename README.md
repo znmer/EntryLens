@@ -17,7 +17,8 @@
 - **可换 Typora 主题**：直接读 `%APPDATA%\Typora\themes\*.css`，取正文/标题/代码/表格配色与字体；查询页可展开实时样张预览，弹窗外壳同步换色
 - **一体化主界面**：左侧标签栏（常规 / 查询页 / 模型 / 热键 / 历史 / 帮助），与设置页合并成一个窗口；标签栏宽度可拖动（180~420px，记住宽度）
 - **查询历史**：本地 SQLite，搜索、查看完整答案、重新查询、复制、删除、清空
-- **设置可调**：热键 + 鼠标触发键、API 端点/Key/模型、截图识别引擎、回答语言、自定义提示词、弹窗文字大小与尺寸、点击外部是否关闭、界面主题、开机自启/托盘启动
+- **多服务商**：内置 16 家（OpenAI / Claude / Gemini / Grok / Mistral / Groq / OpenRouter / DeepSeek / Kimi / 智谱 / 通义 / 豆包 / 文心 / MiniMax / 混元 / 硅基流动），选服务商后接口地址自动填，只贴 Key；每家 Key 分开存，模型可从接口实时刷新
+- **设置可调**：热键 + 鼠标触发键、服务商/模型/Key、截图识别引擎、回答语言、自定义提示词、弹窗文字大小与尺寸、点击外部是否关闭、界面主题、开机自启/托盘启动
 - **两种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX，备选，缺组件时自动顶上）
 - **流式输出**：先回显原文，再逐字追加答案；本地词典 → 缓存 → 大模型三级查询链，流式可关
 - **托盘常驻**：全局热键 + 鼠标中键/侧键触发，开机自启；**单实例**（重复启动唤醒已有窗口）
@@ -44,7 +45,7 @@
 
 1. 运行 `EntryLens-Setup.exe`：界面里可以改安装位置，默认 `%LocalAppData%\EntryLens`。不改就是一路点「安装」。不需要管理员权限，桌面和开始菜单会出现快捷方式
    - `EntryLens-win-Setup.exe` 是官方一键安装包，不给选目录，直接装到默认位置。两个装出来的东西完全一样，只是前者多一层选择
-2. 首次启动会停在「模型」页：到 [platform.deepseek.com](https://platform.deepseek.com/api_keys) 创建 Key，粘进输入框，点「测试」确认可用（也可以改用环境变量 `DEEPSEEK_API_KEY`）
+2. 首次启动会停在「模型」页：先选服务商（默认 DeepSeek，也可以换成 OpenAI、Claude、Gemini、Kimi、通义、豆包等 16 家），点「打开申请页」去创建 Key，粘进输入框，点「测试」确认可用（也可以用环境变量，如 `DEEPSEEK_API_KEY`）
 3. 任意程序里选中文字 → 按快捷键（默认 `F8`，可在「热键」页改）；没选中文字时会进入截图框选
 4. 想用鼠标触发：在「热键」页勾选中键 / 侧键，注意勾上后这些键原有的滚动、前进后退会失效（界面里有说明）
 5. 以后有新版本：「常规 → 关于 → 检查更新」，下载完自动重启；也可以不理会
@@ -67,7 +68,20 @@
 `wco_data/` 不在程序目录。从发布包补齐，或直接在「模型」页把引擎切成 RapidOCR。
 
 **Key 存在哪？会不会上传**
-明文存在 `config.json`（安装版在 `%AppData%\EntryLens\`，便携版在 exe 旁边），只用于调用你自己配置的接口。不要把整个文件夹发给别人。
+明文存在 `config.json`（安装版在 `%AppData%\EntryLens\`，便携版在 exe 旁边），只用于调用你自己配置的接口。用的是哪家，就只有那家的 Key 会发出去。不要把整个文件夹发给别人。
+
+**能换别的大模型吗**
+能。「模型」页第一个下拉就是服务商，内置 16 家加一个「自定义」：
+
+| 国外 | 国内 |
+|---|---|
+| OpenAI、Anthropic（Claude）、Google（Gemini）、xAI（Grok）、Mistral、Groq、OpenRouter | DeepSeek、月之暗面（Kimi）、智谱（GLM）、阿里（通义千问）、字节（豆包）、百度（文心）、MiniMax、腾讯（混元）、硅基流动 |
+
+选服务商后接口地址自动填好，只需要贴 Key。每家分开存 Key，切来切去不用重粘。
+
+模型下拉里是常用几档，右边「刷新列表」能直接从厂商读当前可用的全部模型——模型名迭代很快，预设迟早会过时，以接口返回的为准。下拉也可以直接手填。
+
+要接中转或自建网关：点卡片右下角「接口地址」展开，改地址即可，认不出来的地址会自动标成「自定义」。
 
 **怎么开机自启**
 「常规」页打开开关 → 写一行注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\EntryLens`。安装版卸载时会自动删掉这一行；便携版要自己先关掉开关再删文件夹。
@@ -78,6 +92,7 @@
 
 **安装位置能改吗**
 能。用 `EntryLens-Setup.exe` 装，界面上直接改；重装时它会默认填上次装的位置。
+装完那一屏可以勾「添加桌面快捷方式」和「立即启动」，默认只加桌面快捷方式，不会自动启动。
 已经装好的想换地方：先用「设置 → 应用」卸掉，再装到新位置——`%AppData%\EntryLens` 里的 Key 和历史在卸载时会被删，所以换位置前先复制一份出来，装完再放回去。
 `C:\Program Files`、`C:\Windows` 这类系统文件夹选不了：那是按机器的目录，要管理员权限，而这里是按用户安装。
 
@@ -119,6 +134,7 @@ EntryLens/             WPF 工程（net8.0-windows10.0.19041.0）
   Hooks/               鼠标钩子/触发
   Views/               六个设置页（常规/查询页/模型/热键/历史/帮助）
   Services/            查询链、OCR 引擎、设置、日志、托盘、统计、诊断导出
+    ProviderCatalog.cs 内置服务商与模型表（地址、Key 申请入口、各家参数习惯）
     Markdown/          Typora 主题解析与 FlowDocument 样式
     Ocr/               ITextRecognizer + 微信/RapidOCR 实现
   models/zh/           RapidOCR 中文模型
@@ -177,14 +193,18 @@ EntryLens\
 
 ```json
 {
-  "ConfigVersion": 2,
+  "ConfigVersion": 3,
   "HotKeyModifiers": 0,
   "HotKeyVk": 119,
   "MouseTriggerEnabled": false,
   "MouseTriggerButtons": 2,
+  "ProviderId": "deepseek",
   "ApiEndpoint": "https://api.deepseek.com/chat/completions",
+  "ApiKeys": {
+    "deepseek": ""
+  },
   "ApiKey": "",
-  "TextModel": "deepseek-v4-flash",
+  "TextModel": "deepseek-flash",
   "MaxTokens": 400,
   "AnswerLanguage": "Chinese",
   "CustomPrompt": "",
@@ -203,11 +223,11 @@ EntryLens\
 }
 ```
 
-> `ApiKey` 以明文存 `config.json`（便携设计）。仓库 `.gitignore` 已排除该文件。
+> `ApiKeys` 按厂商各存一份（键是 `ProviderId`），`ApiKey` 只给「自定义」用。都以明文存 `config.json`（便携设计）。仓库 `.gitignore` 已排除该文件。
 
 ## 隐私
 
-- 选中文本 / 截图识别出的文字会发送到配置的 OpenAI 兼容 API（默认 DeepSeek）用于查询；
+- 选中文本 / 截图识别出的文字会发送到你在「模型」页选中的那家 OpenAI 兼容 API（默认 DeepSeek）用于查询；
 - 微信 OCR / RapidOCR 都是**本地离线**识别，截图不出本机；
 - 不采集遥测、不上传日志；日志、历史与配置只写本机（安装版的 `%AppData%\EntryLens\`，便携版的程序文件夹）。
 - 唯一的外部请求：查询走你自己配置的接口，以及「检查更新」时向 GitHub 查一次最新版本号。

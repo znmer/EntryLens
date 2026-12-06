@@ -55,8 +55,9 @@ public sealed class AppSettings
     /// 配置结构版本。用于「老配置升级到新默认」这类一次性迁移。
     /// 老版本 config.json 里没有这个字段（反序列化后为 null），据此判断需要迁移。
     /// v2：移除系统 OCR / 视觉模型 / 本地优先三项；新增外观、回答语言、自定义提示词。
+    /// v3：接口改为「厂商 + 模型」，新增 ProviderId。
     /// </summary>
-    public const int CurrentConfigVersion = 2;
+    public const int CurrentConfigVersion = 3;
 
     /// <summary>配置版本号；null 表示这是升级前留下的老配置。</summary>
     public int? ConfigVersion { get; set; }
@@ -87,17 +88,29 @@ public sealed class AppSettings
 
     // ===== 接口 =====
 
-    /// <summary>聊天补全端点（OpenAI 兼容）。</summary>
+    /// <summary>
+    /// 服务商标识（见 <see cref="ProviderCatalog"/>）。空或未知视为自定义。
+    /// 存这个而不是只存地址，是因为「切厂商」要连带换模型、Key 申请入口与参数习惯。
+    /// </summary>
+    public string ProviderId { get; set; } = "deepseek";
+
+    /// <summary>聊天补全端点（OpenAI 兼容）。切厂商时由界面写入，自定义时用户手填。</summary>
     public string ApiEndpoint { get; set; } = "https://api.deepseek.com/chat/completions";
 
     /// <summary>
-    /// API Key。留空则回退到环境变量 DEEPSEEK_API_KEY。
-    /// 注意：以明文存在 config.json 里，仅作便携用途。
+    /// 按厂商分别保存的 Key（键是 <see cref="ProviderCatalog"/> 里的 Id）。
+    /// 分开存是因为切厂商很常见，每次都重粘 Key 太难受。
+    /// </summary>
+    public Dictionary<string, string> ApiKeys { get; set; } = new();
+
+    /// <summary>
+    /// 自定义厂商的 Key（自定义没有 Id 可挂）。
+    /// 老版本的配置里这里存的是 DeepSeek 的 Key，Load 时会搬进 <see cref="ApiKeys"/>。
     /// </summary>
     public string ApiKey { get; set; } = "";
 
     /// <summary>文本模型（用于解释查询）。</summary>
-    public string TextModel { get; set; } = "deepseek-v4-flash";
+    public string TextModel { get; set; } = "deepseek-flash";
 
     /// <summary>单次回答的最大 token 数。</summary>
     public int MaxTokens { get; set; } = 400;
@@ -168,12 +181,87 @@ public sealed class AppSettings
 
     // ===== 派生 =====
 
-    /// <summary>实际生效的 Key：配置优先，其次环境变量。</summary>
+    /// <summary>当前选中的厂商（找不到就是自定义）。</summary>
     [JsonIgnore]
-    public string EffectiveApiKey =>
-        string.IsNullOrWhiteSpace(ApiKey)
-            ? Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY") ?? ""
-            : ApiKey;
+    public ProviderPreset Provider => ProviderCatalog.Find(ProviderId);
+
+    /// <summary>
+    /// 各厂商惯用的环境变量名。老用户习惯 DEEPSEEK_API_KEY，继续沿用；
+    /// 换成别家时，用别家的标准变量名比让用户再学一个统一名要顺手。
+    /// </summary>
+    private static readonly Dictionary<string, string> ProviderEnvVars = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["deepseek"] = "DEEPSEEK_API_KEY",
+        ["openai"] = "OPENAI_API_KEY",
+        ["anthropic"] = "ANTHROPIC_API_KEY",
+        ["google"] = "GEMINI_API_KEY",
+        ["xai"] = "XAI_API_KEY",
+        ["mistral"] = "MISTRAL_API_KEY",
+        ["groq"] = "GROQ_API_KEY",
+        ["openrouter"] = "OPENROUTER_API_KEY",
+        ["moonshot"] = "MOONSHOT_API_KEY",
+        ["zhipu"] = "ZHIPUAI_API_KEY",
+        ["dashscope"] = "DASHSCOPE_API_KEY",
+        ["ark"] = "ARK_API_KEY",
+        ["qianfan"] = "QIANFAN_API_KEY",
+        ["minimax"] = "MINIMAX_API_KEY",
+        ["hunyuan"] = "HUNYUAN_API_KEY",
+        ["siliconflow"] = "SILICONFLOW_API_KEY",
+    };
+
+    /// <summary>取某家厂商的 Key（自定义走老字段 <see cref="ApiKey"/>）。</summary>
+    public string KeyFor(string providerId)
+    {
+        if (string.IsNullOrEmpty(providerId) ||
+            string.Equals(providerId, ProviderCatalog.CustomId, StringComparison.OrdinalIgnoreCase))
+        {
+            return ApiKey;
+        }
+
+        return ApiKeys.TryGetValue(providerId, out var key) ? key : "";
+    }
+
+    /// <summary>写入某家厂商的 Key。空字符串等于删除。</summary>
+    public void SetKey(string providerId, string value)
+    {
+        if (string.IsNullOrEmpty(providerId) ||
+            string.Equals(providerId, ProviderCatalog.CustomId, StringComparison.OrdinalIgnoreCase))
+        {
+            ApiKey = value;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+            ApiKeys.Remove(providerId);
+        else
+            ApiKeys[providerId] = value;
+    }
+
+    /// <summary>当前厂商对应的环境变量名（界面要告诉用户「Key 是从哪来的」）。</summary>
+    [JsonIgnore]
+    public string ProviderEnvVarName =>
+        ProviderEnvVars.TryGetValue(ProviderId ?? "", out var name) ? name : "ENTRYLENS_API_KEY";
+
+    /// <summary>实际生效的 Key：配置优先，其次该厂商的环境变量，最后是一个通用变量。</summary>
+    [JsonIgnore]
+    public string EffectiveApiKey
+    {
+        get
+        {
+            var key = KeyFor(ProviderId);
+            if (!string.IsNullOrWhiteSpace(key))
+                return key;
+
+            if (ProviderEnvVars.TryGetValue(ProviderId ?? "", out var name))
+            {
+                var fromProvider = Environment.GetEnvironmentVariable(name);
+                if (!string.IsNullOrWhiteSpace(fromProvider))
+                    return fromProvider;
+            }
+
+            return Environment.GetEnvironmentVariable("ENTRYLENS_API_KEY") ?? "";
+        }
+    }
 
     /// <summary>热键的可读描述。</summary>
     [JsonIgnore]
@@ -244,6 +332,33 @@ public sealed class AppSettings
 
         loaded.CustomPrompt ??= "";
         loaded.MarkdownTheme ??= "";
+
+        // v3：接口从「一个地址」变成「厂商 + 模型」。老配置只有地址，靠地址反查认领厂商，
+        // 认不出来就落到自定义——不能默认成 deepseek，否则别家的地址会被悄悄改掉。
+        if (loaded.ConfigVersion is null || loaded.ConfigVersion < 3)
+        {
+            var matched = ProviderCatalog.MatchByEndpoint(loaded.ApiEndpoint);
+            loaded.ProviderId = matched?.Id ?? ProviderCatalog.CustomId;
+
+            // deepseek-v4-flash 已退役（旧名仍被接受但按新模型计费），换成现名
+            if (string.Equals(loaded.TextModel, "deepseek-v4-flash", StringComparison.OrdinalIgnoreCase))
+                loaded.TextModel = "deepseek-flash";
+
+            changed = true;
+        }
+
+        loaded.ProviderId ??= "";
+        loaded.ApiKeys ??= new Dictionary<string, string>();
+
+        // 老配置只有一个 ApiKey，认领完厂商后搬进字典；自定义继续用 ApiKey 字段
+        if (loaded.ApiKeys.Count == 0 &&
+            !string.IsNullOrWhiteSpace(loaded.ApiKey) &&
+            !string.Equals(loaded.ProviderId, ProviderCatalog.CustomId, StringComparison.OrdinalIgnoreCase))
+        {
+            loaded.ApiKeys[loaded.ProviderId] = loaded.ApiKey;
+            loaded.ApiKey = "";
+            changed = true;
+        }
 
         // 标签栏宽度越界（手改配置 / 之前是别的显示器）时回落到默认
         if (loaded.NavWidth is < 180 or > 420)
