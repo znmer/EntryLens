@@ -9,6 +9,7 @@
             <TextBlock Text="帮助" Style="{StaticResource PageTitle}"/>
 
             <!-- ===== 使用方式 ===== -->
+            <!-- 四步只看标题就够：说明再塞进小问号反而要多点一下，这里要的是扫一眼就懂 -->
             <TextBlock Text="四步上手" Style="{StaticResource GroupTitle}" Margin="2,12,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel Margin="16,16">
@@ -19,14 +20,12 @@
                         </Grid.ColumnDefinitions>
                         <Border Width="22" Height="22" CornerRadius="11" VerticalAlignment="Center"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}">
-                            <TextBlock Text="1" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" FontSize="12"
+                            <TextBlock Text="1" FontSize="12"
+                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <TextBlock Text="选中要查的文字" Style="{StaticResource SettingTitle}"/>
-                            <controls:HintMark Margin="6,0,0,0"
-                                               Hint="在浏览器、编辑器、PDF 阅读器里拖选即可，不用复制。"/>
-                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="配置模型服务商与 API Key" Margin="0,0,0,16"
+                                   Style="{StaticResource SettingTitle}" VerticalAlignment="Center"/>
                     </Grid>
 
                     <Grid Margin="0,0,0,16">
@@ -36,14 +35,12 @@
                         </Grid.ColumnDefinitions>
                         <Border Width="22" Height="22" CornerRadius="11" VerticalAlignment="Center"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}">
-                            <TextBlock Text="2" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" FontSize="12"
+                            <TextBlock Text="2" FontSize="12"
+                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <TextBlock Text="按快捷键" Style="{StaticResource SettingTitle}"/>
-                            <controls:HintMark Margin="6,0,0,0"
-                                               Hint="也可以按鼠标侧键。没选中文字时会进入截图框选，拖一个框把文字圈住。"/>
-                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="在任意场景选中要查询的词条" Margin="0,0,0,16"
+                                   Style="{StaticResource SettingTitle}" VerticalAlignment="Center"/>
                     </Grid>
 
                     <Grid Margin="0,0,0,16">
@@ -53,14 +50,12 @@
                         </Grid.ColumnDefinitions>
                         <Border Width="22" Height="22" CornerRadius="11" VerticalAlignment="Center"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}">
-                            <TextBlock Text="3" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" FontSize="12"
+                            <TextBlock Text="3" FontSize="12"
+                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <TextBlock Text="鼠标旁边弹出答案" Style="{StaticResource SettingTitle}"/>
-                            <controls:HintMark Margin="6,0,0,0"
-                                               Hint="不打断你正在打字的程序；点窗口外任意处即可关闭。"/>
-                        </StackPanel>
+                        <TextBlock Grid.Column="1" Margin="0,0,0,16" VerticalAlignment="Center"
+                                   Style="{StaticResource SettingTitle}" TextTrimming="CharacterEllipsis"><Run Text="按快捷键"/><Run Text="（没选中文字时会转为截图框选）" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/></TextBlock>
                     </Grid>
 
                     <Grid>
@@ -70,14 +65,12 @@
                         </Grid.ColumnDefinitions>
                         <Border Width="22" Height="22" CornerRadius="11" VerticalAlignment="Center"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}">
-                            <TextBlock Text="4" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" FontSize="12"
+                            <TextBlock Text="4" FontSize="12"
+                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <TextBlock Text="不懂的可以接着问" Style="{StaticResource SettingTitle}"/>
-                            <controls:HintMark Margin="6,0,0,0"
-                                               Hint="在答案里再选中一个陌生词，按同样的快捷键，就会叠一层继续查；点外部一层层关掉。"/>
-                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="就近弹出 AI 解析"
+                                   Style="{StaticResource SettingTitle}" VerticalAlignment="Center"/>
                     </Grid>
                 </StackPanel>
             </Border>

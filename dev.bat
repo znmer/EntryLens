@@ -9,6 +9,7 @@ set "PATH=%DOTNET_ROOT%;%USERPROFILE%\.dotnet\tools;%PATH%"
 
 if "%1"=="run" goto :run
 if "%1"=="build" goto :build
+if "%1"=="test" goto :test
 if "%1"=="publish" goto :publish
 if "%1"=="pack" goto :pack
 if "%1"=="zip" goto :zip
@@ -24,6 +25,12 @@ goto :eof
 
 :build
 dotnet build EntryLens
+goto :eof
+
+REM 单元测试：纯逻辑（配置迁移、厂商表、预览截断、主题 css 解析），几秒跑完。
+REM CI 上跑的是同一批用例，本地绿了基本就不会红。
+:test
+dotnet test EntryLens.Tests\EntryLens.Tests.csproj -c Debug
 goto :eof
 
 :publish

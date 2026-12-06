@@ -133,7 +133,8 @@
                                                    TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                                     </Grid>
-                                    <TextBlock Text="{Binding Query}" FontSize="13" Margin="0,4,0,0"
+                                    <TextBlock Text="{Binding QueryPreview}" FontSize="13" Margin="0,4,0,0"
+                                               MaxHeight="20"
                                                TextTrimming="CharacterEllipsis"
                                                TextWrapping="NoWrap"/>
                                 </StackPanel>
@@ -170,8 +171,17 @@
                         <StackPanel Grid.Row="0" Margin="20,18,20,0">
                             <TextBlock x:Name="DetailMeta" FontSize="11"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                            <TextBlock x:Name="DetailQuery" FontSize="18" FontWeight="SemiBold"
-                                       TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <!-- 查询词默认压成一行省略号，点一下换成整段；展开后限高可滚，
+                                 免得一段长文把下面的答案挤成零高度（那就是「卡片被填满」） -->
+                            <ScrollViewer x:Name="QueryScroller" MaxHeight="150" Margin="0,6,0,0"
+                                          VerticalScrollBarVisibility="Disabled"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Focusable="False">
+                                <TextBlock x:Name="DetailQuery" FontSize="18" FontWeight="SemiBold"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                           Cursor="Hand" ToolTip="点击展开全文"
+                                           MouseLeftButtonUp="DetailQuery_Click"/>
+                            </ScrollViewer>
                         </StackPanel>
 
                         <Border Grid.Row="1" Style="{StaticResource CardDivider}" Margin="20,14,20,10"/>

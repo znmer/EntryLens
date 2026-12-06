@@ -793,6 +793,14 @@ public partial class App : Application
 
                 // 造一条带特殊标记的临时历史，好验证详情区排版；渲染完立刻删掉
                 var history = _provider!.GetRequiredService<HistoryService>();
+                // 再来一条长查询（多行报错）：历史页的「一行省略 / 展开可滚」要有数据才拍得出来
+                history.Add(
+                    "__uitest_demo__ System.NullReferenceException: Object reference not set to an instance of an object.\n" +
+                    "   at EntryLens.CaptureCoordinator.CaptureAsync() in Services\\CaptureCoordinator.cs:line 142\n" +
+                    "   at EntryLens.MainWindow.OnHotKeyPressed(Object sender, HotKeyEventArgs e)",
+                    "**空引用**：某个对象还没初始化就被解引用了。",
+                    "Uia",
+                    "devenv");
                 history.Add(
                     "__uitest_demo__ serendipity",
                     "**serendipity**\n\n" +
@@ -802,6 +810,7 @@ public partial class App : Application
                     "| 词性 | 含义 |\n| --- | --- |\n| 名词 | 意外的幸运 |",
                     "Uia",
                     "chrome");
+
                 var demoEntry = history.Search("__uitest_demo__").FirstOrDefault();
 
                 foreach (var (key, file) in pages)
@@ -814,6 +823,23 @@ public partial class App : Application
                     {
                         historyPage.SelectFirstForTest();
                         await Task.Delay(200);
+                    }
+
+                    // 历史页里若有长查询词（多行报错那种），再拍两张：默认省略态与展开态，
+                    // 验证「一行省略」和「展开后限高可滚、答案区还有地方」这两件事
+                    if (key == "history" && main.PageHost.Content is Views.HistoryPage longQueryPage &&
+                        longQueryPage.SelectLongQueryForTest(expand: false))
+                    {
+                        await Task.Delay(250);
+                        RenderWindowToPng(main, file.Replace(".png", "-long.png"));
+
+                        longQueryPage.SelectLongQueryForTest(expand: true);
+                        await Task.Delay(250);
+                        RenderWindowToPng(main, file.Replace(".png", "-expanded.png"));
+                        Log.Information("UI 自检·长查询两种形态已渲染：{File}", file);
+
+                        longQueryPage.SelectFirstForTest();
+                        await Task.Delay(150);
                     }
 
                     RenderWindowToPng(main, file);
@@ -900,8 +926,9 @@ public partial class App : Application
                     Log.Warning(ex, "UI 自检·主题预览渲染失败");
                 }
 
-                if (demoEntry is not null)
-                    history.Delete(demoEntry.Id);
+                // 清掉全部临时记录：长查询那条也是用同一标记插的，只删第一条会留在用户的列表里
+                foreach (var demo in history.Search("__uitest_demo__"))
+                    history.Delete(demo.Id);
 
                 // 还原真实 Mica 底色，按屏幕像素实拍一张 —— RenderTargetBitmap 拍不到
                 // 系统合成器绘制的 Mica，必须实拍才能确认标题在真实背景上看得清。

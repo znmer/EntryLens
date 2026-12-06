@@ -1,0 +1,92 @@
+using EntryLens.Services;
+using Xunit;
+
+namespace EntryLens.Tests;
+
+public class ProviderCatalogTests
+{
+    [Theory]
+    [InlineData("https://api.deepseek.com/chat/completions", "deepseek")]
+    [InlineData("https://api.deepseek.com/v1/chat/completions", "deepseek")]
+    [InlineData("https://api.openai.com/v1/chat/completions", "openai")]
+    [InlineData("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "dashscope")]
+    [InlineData("https://ark.cn-beijing.volces.com/api/v3/chat/completions", "ark")]
+    public void 按地址反查厂商(string endpoint, string expectedId)
+    {
+        Assert.Equal(expectedId, ProviderCatalog.MatchByEndpoint(endpoint)?.Id);
+    }
+
+    [Fact]
+    public void 大小写和尾斜杠不影响匹配()
+    {
+        var matched = ProviderCatalog.MatchByEndpoint("HTTPS://API.DEEPSEEK.COM/chat/completions///");
+        Assert.Equal("deepseek", matched?.Id);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("http://localhost:11434/v1/chat/completions")]
+    [InlineData("https://example.com/v1/chat/completions")]
+    public void 认不出的地址返回空(string? endpoint)
+    {
+        Assert.Null(ProviderCatalog.MatchByEndpoint(endpoint));
+    }
+
+    [Theory]
+    [InlineData("https://api.deepseek.com/chat/completions", "https://api.deepseek.com/models")]
+    [InlineData("https://api.openai.com/v1/chat/completions", "https://api.openai.com/v1/models")]
+    [InlineData("https://x.com/v1/completions", "https://x.com/v1/models")]
+    [InlineData("https://api.openai.com/v1/chat/completions/", "https://api.openai.com/v1/models")]
+    public void 由聊天地址推出模型列表地址(string chat, string expected)
+    {
+        Assert.Equal(expected, ProviderCatalog.ModelsEndpointFor(chat));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("https://api.deepseek.com/v1")]
+    [InlineData("https://api.deepseek.com/v1/chat")]
+    public void 没有已知后缀时推不出模型地址(string? endpoint)
+    {
+        Assert.Null(ProviderCatalog.ModelsEndpointFor(endpoint));
+    }
+
+    [Fact]
+    public void 未知厂商回落到自定义()
+    {
+        Assert.Equal(ProviderCatalog.CustomId, ProviderCatalog.Find("不存在的厂商").Id);
+        Assert.Equal(ProviderCatalog.CustomId, ProviderCatalog.Find(null).Id);
+        Assert.Equal(ProviderCatalog.CustomId, ProviderCatalog.Find("").Id);
+    }
+
+    [Theory]
+    [InlineData("OpenAI", "openai")]
+    [InlineData("DEEPSEEK", "deepseek")]
+    [InlineData("dashscope", "dashscope")]
+    public void 厂商Id不区分大小写(string id, string expected)
+    {
+        Assert.Equal(expected, ProviderCatalog.Find(id).Id);
+    }
+
+    [Fact]
+    public void 每家Id唯一且都能找回同一个预设()
+    {
+        var ids = ProviderCatalog.All.Select(p => p.Id).ToList();
+
+        Assert.Equal(ids.Count, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(ProviderCatalog.All, p => Assert.Same(p, ProviderCatalog.Find(p.Id)));
+    }
+
+    [Fact]
+    public void 除了自定义之外每家都有接口地址和模型()
+    {
+        Assert.All(ProviderCatalog.All, p =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(p.BaseUrl), $"{p.Id} 缺 BaseUrl");
+            Assert.NotEmpty(p.Models);
+        });
+    }
+}

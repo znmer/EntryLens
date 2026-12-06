@@ -75,7 +75,12 @@ public partial class ModelPage : UserControl
         EndpointBox.Text = _settings.ApiEndpoint;
 
         ApiKeyBox.Password = _settings.KeyFor(provider.Id);
-        KeyHint.Text = BuildKeyHint(provider);
+        KeyHintMark.Hint = BuildKeyHint(provider);
+
+        // 「申请入口」只在有申请页地址时给：自定义那家没有官网可去
+        KeyPortalLink.Visibility = string.IsNullOrWhiteSpace(provider.KeyUrl)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
         LoadModels(provider);
 
@@ -221,13 +226,13 @@ public partial class ModelPage : UserControl
         if (ModelBox.SelectedItem is ModelPreset preset &&
             string.Equals(text, preset.Label, StringComparison.Ordinal))
         {
-            ModelHint.Text = string.IsNullOrEmpty(preset.Note)
+            ModelHintMark.Hint = string.IsNullOrEmpty(preset.Note)
                 ? $"发送的模型名 {preset.Id}"
                 : $"{preset.Note}；发送的模型名 {preset.Id}";
             return;
         }
 
-        ModelHint.Text = string.IsNullOrWhiteSpace(text)
+        ModelHintMark.Hint = string.IsNullOrWhiteSpace(text)
             ? "填模型名，或从列表里选一个。"
             : $"发送的模型名 {text}";
     }
@@ -356,13 +361,11 @@ public partial class ModelPage : UserControl
 
         if (engine is { IsAvailable: false })
         {
-            OcrHint.Text = "这个引擎的组件不在程序目录里，截图识别会自动换用另一个。";
-            SetThemeForeground(OcrHint, "SystemFillColorCautionBrush", Color.FromRgb(0x9D, 0x5D, 0x00));
+            OcrHintMark.Hint = "这个引擎的组件不在程序目录里，截图识别会自动换用另一个。";
             return;
         }
 
-        OcrHint.Text = "微信 OCR 对中文更准；RapidOCR 是备选。";
-        SetThemeForeground(OcrHint, "TextFillColorSecondaryBrush", Color.FromRgb(0x60, 0x60, 0x60));
+        OcrHintMark.Hint = "微信 OCR 对中文更准；RapidOCR 是备选。";
     }
 
     // ===== 欢迎引导 =====
@@ -383,14 +386,19 @@ public partial class ModelPage : UserControl
         WelcomeHint.Text = provider.Id == ProviderCatalog.CustomId
             ? "在下面填好接口地址与 Key，点「测试」确认能用。"
             : $"在 {provider.Name} 官网创建 Key，粘到下面，点「测试」确认。";
+
+        // 没有申请页地址的（自定义）就不摆按钮：点了也无处可去，之前是退到 DeepSeek 的申请页，容易误导
+        WelcomePortalBtn.Visibility = string.IsNullOrWhiteSpace(provider.KeyUrl)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private void OpenKeyPortal_Click(object sender, RoutedEventArgs e)
     {
         var provider = _settings.Provider;
-        var url = string.IsNullOrWhiteSpace(provider.KeyUrl)
-            ? "https://platform.deepseek.com/api_keys"
-            : provider.KeyUrl;
+        var url = provider.KeyUrl;
+        if (string.IsNullOrWhiteSpace(url))
+            return;
 
         try
         {
@@ -461,7 +469,7 @@ public partial class ModelPage : UserControl
             return;
 
         _settings.SetKey(_settings.ProviderId, value);
-        KeyHint.Text = BuildKeyHint(_settings.Provider);
+        KeyHintMark.Hint = BuildKeyHint(_settings.Provider);
         Commit(string.IsNullOrWhiteSpace(value) ? "Key 已清空" : "Key 已更新");
     }
 

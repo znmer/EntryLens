@@ -17,7 +17,7 @@
     <Company>ZNmer</Company>
     <Copyright>© 2026 ZNmer</Copyright>
     <Description>EntryLens — a hotkey-driven AI lookup lens for any word, term, error or code snippet.</Description>
-    <Version>1.1.4</Version>
+    <Version>1.1.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <RepositoryUrl>https://github.com/ZNmer</RepositoryUrl>
@@ -28,6 +28,11 @@
     <Resource Include="Assets\app.ico" />
     <!-- 帮助页「关于」卡片的图标。用 PNG 而不是 ico：Image 直接吃 ico 在部分机器上解不出帧，会留一块空白 -->
     <Resource Include="Assets\app-128.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 配置迁移 NormalizeForRead 是 internal（不该成为公开 API），只对测试程序集开放 -->
+    <InternalsVisibleTo Include="EntryLens.Tests" />
   </ItemGroup>
 
   <ItemGroup>

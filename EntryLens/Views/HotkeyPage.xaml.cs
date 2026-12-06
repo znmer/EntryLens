@@ -46,28 +46,28 @@ public partial class HotkeyPage : UserControl
     /// </summary>
     public void SetHotKeyState(string? error, bool suspended = false)
     {
+        // 正常生效时不留任何提示：「按一下就生效」是常识，常年挂一行灰字只是噪音。
+        // 只有暂停（全屏）和注册失败才占位置——这两条属于例外，用户需要知道。
         if (suspended)
         {
             HotKeyStateText.Text = "全屏中，快捷键已暂停；退出全屏后自动恢复。";
+            HotKeyStateText.Visibility = Visibility.Visible;
             SetThemeForeground(HotKeyStateText, "TextFillColorSecondaryBrush",
                 System.Windows.Media.Color.FromRgb(0x60, 0x60, 0x60));
             return;
         }
 
-        HotKeyStateText.Text = string.IsNullOrEmpty(error)
-            ? "热键已生效，在任意程序里按一下就能查询。"
-            : $"{error}（可能被其它程序占用，换一个组合键试试）";
-
         if (string.IsNullOrEmpty(error))
         {
-            SetThemeForeground(HotKeyStateText, "TextFillColorSecondaryBrush",
-                System.Windows.Media.Color.FromRgb(0x60, 0x60, 0x60));
+            HotKeyStateText.Text = "";
+            HotKeyStateText.Visibility = Visibility.Collapsed;
+            return;
         }
-        else
-        {
-            SetThemeForeground(HotKeyStateText, "SystemFillColorCriticalBrush",
-                System.Windows.Media.Color.FromRgb(0xC4, 0x2B, 0x1C));
-        }
+
+        HotKeyStateText.Text = $"{error}（可能被其它程序占用，换一个组合键试试）";
+        HotKeyStateText.Visibility = Visibility.Visible;
+        SetThemeForeground(HotKeyStateText, "SystemFillColorCriticalBrush",
+            System.Windows.Media.Color.FromRgb(0xC4, 0x2B, 0x1C));
     }
 
     private void ChangeHotKeyBtn_Click(object sender, RoutedEventArgs e)

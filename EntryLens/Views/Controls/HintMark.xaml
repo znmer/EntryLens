@@ -32,13 +32,18 @@
                Placement="Bottom" PlacementTarget="{Binding ElementName=Mark}"
                VerticalOffset="4"
                Closed="Tip_Closed">
+            <!-- 不透明底：卡片描边在浅色主题下透出底色时，12px 小字几乎看不清 -->
             <Border MaxWidth="300" Padding="12,9" CornerRadius="6"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270"
+                                      Opacity="0.22" Color="Black"/>
+                </Border.Effect>
                 <TextBlock x:Name="TipText" TextWrapping="Wrap"
                            FontSize="12" LineHeight="18"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
             </Border>
         </Popup>
     </Grid>

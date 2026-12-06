@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using Serilog;
@@ -23,6 +24,9 @@ public partial class HistoryPage : UserControl
 
     private List<HistoryEntry> _items = new();
     private HistoryEntry? _current;
+
+    /// <summary>详情里查询词是否已展开成整段（默认只显示一行）。</summary>
+    private bool _queryExpanded;
 
     public HistoryPage(HistoryService history, CaptureCoordinator coordinator, AppSettings settings)
     {
@@ -80,6 +84,18 @@ public partial class HistoryPage : UserControl
 
     /// <summary>切到本页时刷新（保证刚查的词立刻出现在列表里）。</summary>
     public void Refresh() => Reload();
+
+    /// <summary>自检用：挑一条长查询词选中并展开，验证「默认一行省略 / 展开后可滚」。</summary>
+    internal bool SelectLongQueryForTest(bool expand = true)
+    {
+        var index = _items.FindIndex(e => e.Query.Length > 100);
+        if (index < 0)
+            return false;
+
+        HistoryList.SelectedIndex = index;
+        SetQueryExpanded(expand);
+        return true;
+    }
 
     /// <summary>自检用：选中第一条，好在截图里看清「选中态」到底是什么颜色。</summary>
     internal void SelectFirstForTest()
@@ -144,10 +160,37 @@ public partial class HistoryPage : UserControl
         DetailMeta.Text = $"{entry.CreatedAt:yyyy-MM-dd HH:mm:ss} · {entry.SourceLabel}" +
                           (string.IsNullOrWhiteSpace(entry.AppLabel) ? "" : $" · {entry.AppLabel}");
 
-        DetailQuery.Text = entry.Query;
+        SetQueryExpanded(false);
+
         DetailAnswer.Markdown = string.IsNullOrWhiteSpace(entry.Answer)
             ? "*（这条记录没有保存回答内容）*"
             : entry.Answer;
+    }
+
+    /// <summary>点查询词：在「一行省略」与「整段可滚」之间切。</summary>
+    private void DetailQuery_Click(object sender, MouseButtonEventArgs e)
+    {
+        SetQueryExpanded(!_queryExpanded);
+        e.Handled = true;
+    }
+
+    private void SetQueryExpanded(bool expanded)
+    {
+        _queryExpanded = expanded;
+
+        DetailQuery.TextWrapping = expanded ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        DetailQuery.TextTrimming = expanded ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        DetailQuery.ToolTip = expanded ? "点击收起" : "点击展开全文";
+
+        QueryScroller.VerticalScrollBarVisibility =
+            expanded ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        QueryScroller.ScrollToTop();
+
+        // 收起时必须换成压平的一行：TextWrapping=NoWrap 只管自动换行，
+        // 原文里的换行符照样会换行（划一段报错就是三行糊在卡片顶上）
+        DetailQuery.Text = _current is null
+            ? ""
+            : expanded ? _current.Query : _current.QueryPreview;
     }
 
     private void ClearDetail()

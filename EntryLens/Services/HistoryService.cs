@@ -43,8 +43,46 @@ public sealed record HistoryEntry(
                 .Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
             var joined = string.Join(' ', flat);
-            return joined.Length <= 120 ? joined : joined[..120] + "…";
+            return Truncate(joined, 120);
         }
+    }
+
+    /// <summary>
+    /// 列表里的单行预览。查询词常是整段多行文字（划一段代码或一段报错），
+    /// 直接绑原文会把列表撑成一面墙，还会把右侧详情挤得没法看——这里压成一行并截断。
+    /// </summary>
+    public string QueryPreview
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Query))
+                return "（空）";
+
+            var flat = Query
+                .Replace("\r", " ")
+                .Replace("\n", " ")
+                .Replace("\t", " ")
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            var joined = string.Join(' ', flat);
+            return Truncate(joined, 120);
+        }
+    }
+
+    /// <summary>
+    /// 按字符截断并补省略号。不能直接写 <c>text[..limit]</c>：emoji 在 UTF-16 里是代理对，
+    /// 切在中间会留下半个字符，列表里显示成乱码方框。切到边界时往前多取一格，保住整个字符。
+    /// </summary>
+    private static string Truncate(string text, int limit)
+    {
+        if (text.Length <= limit)
+            return text;
+
+        var take = limit;
+        if (char.IsHighSurrogate(text[take - 1]) && char.IsLowSurrogate(text[take]))
+            take++;
+
+        return text[..take] + "…";
     }
 
     /// <summary>来源的中文标签。</summary>

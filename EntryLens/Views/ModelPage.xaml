@@ -1,7 +1,8 @@
 <UserControl x:Class="EntryLens.Views.ModelPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:EntryLens.Views.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
         <StackPanel>
 
@@ -25,7 +26,8 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    Text="在服务商官网创建 Key，粘到下面的输入框，点「测试」确认。"/>
                     </StackPanel>
-                    <ui:Button Grid.Column="1" Content="打开申请页" Height="32" MinWidth="104"
+                    <ui:Button Grid.Column="1" x:Name="WelcomePortalBtn" Content="打开申请页"
+                               Height="32" MinWidth="104"
                                VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
                 </Grid>
             </Border>
@@ -55,8 +57,14 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="模型" Style="{StaticResource SettingTitle}"
-                                       VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="模型" Style="{StaticResource SettingTitle}"/>
+                                <controls:HintMark x:Name="ModelHintMark" Margin="6,0,0,0"/>
+                                <!-- 「刷新列表」贴着标题，不另起一行：下面留白一半的按钮看着像没对齐 -->
+                                <ui:HyperlinkButton x:Name="RefreshModelsBtn" Content="刷新列表"
+                                                    Margin="10,0,0,0" FontSize="12"
+                                                    Click="RefreshModels_Click"/>
+                            </StackPanel>
                             <ComboBox Grid.Column="1" x:Name="ModelBox" Width="240" Margin="16,0,0,0"
                                       VerticalAlignment="Center"
                                       IsEditable="True"
@@ -65,25 +73,23 @@
                                       LostFocus="Model_LostFocus"/>
                         </Grid>
 
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ModelHint" Style="{StaticResource SettingDescription}"
-                                       TextWrapping="Wrap" VerticalAlignment="Center"/>
-                            <ui:Button Grid.Column="1" x:Name="RefreshModelsBtn" Content="刷新列表"
-                                       Height="24" MinWidth="76" Margin="12,0,0,0" Padding="10,0"
-                                       FontSize="12" VerticalAlignment="Center"
-                                       Click="RefreshModels_Click"/>
-                        </Grid>
                     </StackPanel>
 
                     <Border Style="{StaticResource CardDivider}"/>
 
                     <StackPanel Margin="16,14">
-                        <TextBlock Text="API Key" Style="{StaticResource SettingTitle}"/>
-                        <TextBlock x:Name="KeyHint" Style="{StaticResource SettingDescription}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="API Key" Style="{StaticResource SettingTitle}"/>
+                                <controls:HintMark x:Name="KeyHintMark" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <ui:HyperlinkButton Grid.Column="1" x:Name="KeyPortalLink" Content="申请入口"
+                                                VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
+                        </Grid>
                         <PasswordBox x:Name="ApiKeyBox" Margin="0,8,0,0" LostFocus="ApiKey_LostFocus"/>
                     </StackPanel>
 
@@ -107,15 +113,16 @@
 
                     <!-- 接口地址收在这里：默认只看得到「服务商 + 模型」，改地址是少数人的需求 -->
                     <StackPanel Margin="16,10,16,14">
-                        <ui:Button x:Name="AdvancedBtn" Content="接口地址" HorizontalAlignment="Right"
-                                   Height="26" MinWidth="88" Padding="10,0"
-                                   FontSize="12" Click="Advanced_Click"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <controls:HintMark Margin="0,0,8,0"
+                                               Hint="一般不用动。填中转地址或自建网关时才改。"/>
+                            <ui:Button x:Name="AdvancedBtn" Content="接口地址"
+                                       Height="26" MinWidth="88" Padding="10,0"
+                                       FontSize="12" Click="Advanced_Click"/>
+                        </StackPanel>
 
                         <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed" Margin="0,10,0,0">
                             <TextBox x:Name="EndpointBox" LostFocus="Endpoint_LostFocus"/>
-                            <TextBlock Margin="0,6,0,0" Style="{StaticResource SettingDescription}"
-                                       TextWrapping="Wrap"
-                                       Text="一般不用动。填中转地址或自建网关时才改。"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
@@ -130,10 +137,10 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="回答最大长度" Style="{StaticResource SettingTitle}"/>
-                            <TextBlock Style="{StaticResource SettingDescription}"
-                                       Text="按 token 算，400 大致是一屏的量。"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                               Hint="按 token 算，400 大致是一屏的量。设得太小会半句截断。"/>
                         </StackPanel>
                         <TextBox Grid.Column="1" x:Name="MaxTokensBox" Width="150" Margin="16,0,0,0"
                                  VerticalAlignment="Center" LostFocus="MaxTokens_LostFocus"/>
@@ -178,13 +185,13 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="识别引擎" Style="{StaticResource SettingTitle}"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="识别引擎" Style="{StaticResource SettingTitle}"/>
+                            <controls:HintMark x:Name="OcrHintMark" Margin="6,0,0,0"/>
+                        </StackPanel>
                         <ComboBox Grid.Column="1" x:Name="OcrBox" Width="150" Margin="16,0,0,0"
                                   VerticalAlignment="Center" SelectionChanged="Ocr_Changed"/>
                     </Grid>
-
-                    <TextBlock x:Name="OcrHint" Margin="16,0,16,14"
-                               Style="{StaticResource SettingDescription}"/>
                 </StackPanel>
             </Border>
 

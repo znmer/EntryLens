@@ -26,7 +26,8 @@
                             <TextBlock x:Name="HotKeyText" Text="F8" FontSize="20" FontWeight="SemiBold"
                                        Margin="0,6,0,0"
                                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                            <TextBlock x:Name="HotKeyStateText" Style="{StaticResource SettingDescription}"/>
+                            <TextBlock x:Name="HotKeyStateText" Style="{StaticResource SettingDescription}"
+                                       Visibility="Collapsed"/>
                         </StackPanel>
                         <ui:Button Grid.Column="1" Content="修改" Height="32" MinWidth="96"
                                    Margin="16,0,0,0" VerticalAlignment="Center"

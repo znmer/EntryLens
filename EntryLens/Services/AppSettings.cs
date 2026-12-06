@@ -302,88 +302,98 @@ public sealed class AppSettings
         if (loaded is null)
             return new AppSettings();
 
+        if (loaded.NormalizeForRead())
+            loaded.Save();
+
+        return loaded;
+    }
+
+    /// <summary>
+    /// 把反序列化出来的配置修正到当前版本：已移除的识别方式、越界的尺寸、老的单 Key，
+    /// 以及 v3 的「按地址反查厂商」。刻意不碰文件、不读环境变量，单测可以直接调它。
+    /// </summary>
+    /// <returns>是否发生了改动——调用方据此决定要不要写回配置。</returns>
+    internal bool NormalizeForRead()
+    {
         var changed = false;
 
         // 已移除的三种识别方式（系统 OCR / 视觉模型 / 本地优先→视觉模型）统一迁到微信 OCR。
         // 不再按版本号判断：手改过的 config.json 也能被纠正回来。
-        if (loaded.ImageRecognition is ImageRecognitionMode.SystemOcr
+        if (ImageRecognition is ImageRecognitionMode.SystemOcr
             or ImageRecognitionMode.VisionModel
             or ImageRecognitionMode.SystemOcrThenVision)
         {
-            Serilog.Log.Information("识别方式 {Mode} 已移除，自动改为微信 OCR", loaded.ImageRecognition);
-            loaded.ImageRecognition = ImageRecognitionMode.WeChatOcr;
+            Serilog.Log.Information("识别方式 {Mode} 已移除，自动改为微信 OCR", ImageRecognition);
+            ImageRecognition = ImageRecognitionMode.WeChatOcr;
             changed = true;
         }
 
         // 缩放值越界（手改配置）时回落到默认
-        if (loaded.PopupZoom is < 80 or > 200)
+        if (PopupZoom is < 80 or > 200)
         {
-            loaded.PopupZoom = 110;
+            PopupZoom = 110;
             changed = true;
         }
 
         // 旧版默认 135 在新挡位里偏大：只搬「从没动过」的那批（正好等于旧默认值），
         // 用户明确选过的大字号（160 等）原样保留。
-        if (loaded.PopupZoom == 135)
+        if (PopupZoom == 135)
         {
-            loaded.PopupZoom = 110;
+            PopupZoom = 110;
             changed = true;
         }
 
-        loaded.CustomPrompt ??= "";
-        loaded.MarkdownTheme ??= "";
+        CustomPrompt ??= "";
+        MarkdownTheme ??= "";
 
         // v3：接口从「一个地址」变成「厂商 + 模型」。老配置只有地址，靠地址反查认领厂商，
         // 认不出来就落到自定义——不能默认成 deepseek，否则别家的地址会被悄悄改掉。
-        if (loaded.ConfigVersion is null || loaded.ConfigVersion < 3)
+        if (ConfigVersion is null || ConfigVersion < 3)
         {
-            var matched = ProviderCatalog.MatchByEndpoint(loaded.ApiEndpoint);
-            loaded.ProviderId = matched?.Id ?? ProviderCatalog.CustomId;
+            var matched = ProviderCatalog.MatchByEndpoint(ApiEndpoint);
+            ProviderId = matched?.Id ?? ProviderCatalog.CustomId;
 
             // deepseek-v4-flash 已退役（旧名仍被接受但按新模型计费），换成现名
-            if (string.Equals(loaded.TextModel, "deepseek-v4-flash", StringComparison.OrdinalIgnoreCase))
-                loaded.TextModel = "deepseek-flash";
+            if (string.Equals(TextModel, "deepseek-v4-flash", StringComparison.OrdinalIgnoreCase))
+                TextModel = "deepseek-flash";
 
             changed = true;
         }
 
-        loaded.ProviderId ??= "";
-        loaded.ApiKeys ??= new Dictionary<string, string>();
+        ProviderId ??= "";
+        ApiKeys ??= new Dictionary<string, string>();
 
         // 老配置只有一个 ApiKey，认领完厂商后搬进字典；自定义继续用 ApiKey 字段
-        if (loaded.ApiKeys.Count == 0 &&
-            !string.IsNullOrWhiteSpace(loaded.ApiKey) &&
-            !string.Equals(loaded.ProviderId, ProviderCatalog.CustomId, StringComparison.OrdinalIgnoreCase))
+        if (ApiKeys.Count == 0 &&
+            !string.IsNullOrWhiteSpace(ApiKey) &&
+            !string.Equals(ProviderId, ProviderCatalog.CustomId, StringComparison.OrdinalIgnoreCase))
         {
-            loaded.ApiKeys[loaded.ProviderId] = loaded.ApiKey;
-            loaded.ApiKey = "";
+            ApiKeys[ProviderId] = ApiKey;
+            ApiKey = "";
             changed = true;
         }
 
         // 标签栏宽度越界（手改配置 / 之前是别的显示器）时回落到默认
-        if (loaded.NavWidth is < 180 or > 420)
+        if (NavWidth is < 180 or > 420)
         {
-            loaded.NavWidth = 232;
+            NavWidth = 232;
             changed = true;
         }
 
         // 历史列表宽度同上；上限比默认宽得多，但还是要挡住明显不合理的值
-        if (loaded.HistoryListWidth is < 120 or > 640)
+        if (HistoryListWidth is < 120 or > 640)
         {
-            loaded.HistoryListWidth = 310;
+            HistoryListWidth = 310;
             changed = true;
         }
 
-        if (loaded.ConfigVersion is null || loaded.ConfigVersion < CurrentConfigVersion)
+        if (ConfigVersion is null || ConfigVersion < CurrentConfigVersion)
         {
-            loaded.ConfigVersion = CurrentConfigVersion;
+            ConfigVersion = CurrentConfigVersion;
             changed = true;
         }
 
-        if (changed)
-            loaded.Save();
-
-        return loaded;
+        return changed;
     }
 
     public void Save()
