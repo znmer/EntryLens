@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using Serilog;
+using Velopack;
 using EntryLens.Services;
 
 namespace EntryLens.Views;
@@ -15,6 +16,13 @@ public partial class GeneralPage : UserControl
     private readonly AppSettings _settings;
     private readonly AutoStartService _autoStart;
     private readonly DiagnosticsService _diagnostics;
+    private readonly UpdateService _update = new();
+
+    /// <summary>已查到并下载目标（null = 没查或已是最新）。</summary>
+    private UpdateInfo? _pendingUpdate;
+
+    /// <summary>自动检查只做一次。</summary>
+    private bool _autoChecked;
 
     /// <summary>初始化控件时抑制事件，避免把默认值写回配置。</summary>
     private bool _loading;
@@ -30,6 +38,133 @@ public partial class GeneralPage : UserControl
 
         InitializeComponent();
         Load();
+        InitAbout();
+    }
+
+    // ===== 关于与更新 =====
+
+    private void InitAbout()
+    {
+        VersionText.Text = _update.CurrentVersion;
+
+        if (_update.CanUpdate)
+        {
+            Loaded += OnLoadedOnce;
+            return;
+        }
+
+        // 便携版 / 直接跑 publish：没有 Update.exe，更新入口无从谈起，只显示版本
+        UpdateButton.Visibility = Visibility.Collapsed;
+        UpdateStatusText.Visibility = Visibility.Collapsed;
+    }
+
+    private async void OnLoadedOnce(object sender, RoutedEventArgs e)
+    {
+        if (_autoChecked || !_update.CanUpdate)
+            return;
+
+        _autoChecked = true;
+
+        // 打开设置页才查，不占启动时间、不弹窗打扰
+        await Task.Delay(400);
+        await CheckAsync(silent: true);
+    }
+
+    private async void UpdateBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate is null)
+        {
+            await CheckAsync(silent: false);
+            return;
+        }
+
+        await DownloadAndRestartAsync(_pendingUpdate);
+    }
+
+    private async Task CheckAsync(bool silent)
+    {
+        if (!_update.CanUpdate)
+            return;
+
+        UpdateButton.IsEnabled = false;
+        if (!silent)
+            SetStatus("正在检查…");
+
+        try
+        {
+            var info = await _update.CheckAsync();
+
+            if (info is null)
+            {
+                _pendingUpdate = null;
+                UpdateButton.Content = "检查更新";
+                SetStatus("已是最新版本");
+            }
+            else
+            {
+                _pendingUpdate = info;
+                UpdateButton.Content = "下载并重启";
+                SetStatus($"发现新版本 {info.TargetFullRelease.Version}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "检查更新失败");
+            UpdateButton.Content = "检查更新";
+
+            if (!silent)
+                SetStatus("检查失败，请稍后再试");
+        }
+        finally
+        {
+            UpdateButton.IsEnabled = true;
+        }
+    }
+
+    private async Task DownloadAndRestartAsync(UpdateInfo update)
+    {
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = "下载中";
+        SetStatus("正在下载…");
+
+        try
+        {
+            var progress = new Progress<int>(p => SetStatus($"正在下载 {p}%"));
+            await _update.DownloadAsync(update, p => ((IProgress<int>)progress).Report(p));
+
+            SetStatus("正在重启…");
+            _update.ApplyAndRestart(update);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "下载更新失败");
+            UpdateButton.Content = "重试下载";
+            UpdateButton.IsEnabled = true;
+            SetStatus("下载失败，请稍后再试");
+        }
+    }
+
+    private void SetStatus(string? text)
+    {
+        UpdateStatusText.Text = text ?? "";
+        UpdateStatusText.Visibility = string.IsNullOrEmpty(text)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void OpenRepoBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/znmer/EntryLens")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowHint($"打开失败：{ex.Message}");
+        }
     }
 
     private void Load()
@@ -46,10 +181,12 @@ public partial class GeneralPage : UserControl
             _ => 0,
         };
 
-        AppFolderText.Text = AppContext.BaseDirectory;
-        DataFolderText.Text = AppPaths.IsPortable
-            ? AppPaths.Root
-            : $"{AppPaths.Root}（程序文件夹不可写，改用此处）";
+        AppFolderText.Text = AppPaths.ProgramFolder;
+        DataFolderText.Text = AppPaths.IsInstalled
+            ? $"{AppPaths.Root}（更新时保留，卸载时删除）"
+            : AppPaths.IsPortable
+                ? AppPaths.Root
+                : $"{AppPaths.Root}（程序文件夹不可写，改用此处）";
 
         _loading = false;
     }

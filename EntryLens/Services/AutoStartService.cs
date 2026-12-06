@@ -20,10 +20,14 @@ public sealed class AutoStartService
     /// </remarks>
     private const string LegacyValueName = "TermQueryTool";
 
-    /// <summary>当前真实 exe 路径（单文件发布下也正确）。</summary>
+    /// <summary>
+    /// 开机自启要启动的路径。安装版必须指向安装根目录的垫片（stub）——
+    /// current\ 里的 exe 每次更新都会换路径，注册表会变成死链。
+    /// </summary>
     private static string ExecutablePath =>
-        Environment.ProcessPath
-        ?? Path.Combine(AppContext.BaseDirectory, "EntryLens.exe");
+        AppPaths.LauncherExe is { } launcher && File.Exists(launcher)
+            ? launcher
+            : Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "EntryLens.exe");
 
     /// <summary>注册表里是否已启用。</summary>
     public bool IsEnabled()

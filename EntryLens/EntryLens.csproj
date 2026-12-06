@@ -17,7 +17,7 @@
     <Company>ZNmer</Company>
     <Copyright>© 2026 ZNmer</Copyright>
     <Description>EntryLens — a hotkey-driven AI lookup lens for any word, term, error or code snippet.</Description>
-    <Version>1.0.0</Version>
+    <Version>1.1.1</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <RepositoryUrl>https://github.com/ZNmer</RepositoryUrl>
@@ -50,6 +50,7 @@
     <PackageReference Include="Serilog.Extensions.Logging" Version="8.0.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.10" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
 
     <!-- RapidOCR（PaddleOCR 的 ONNX 推理版）：纯托管 + onnxruntime，可分发 -->
@@ -72,17 +73,12 @@
 
   <ItemGroup>
     <!-- 微信 OCR 运行时（WeChatOCR.exe + mmmojo + 模型，约 61MB），随程序放到输出目录 -->
-    <None Include="..\assets\wco_data\**\*"
-          Link="wco_data\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          ExcludeFromSingleFile="true" />
+    <None Include="..\assets\wco_data\**\*" Link="wco_data\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- RapidOCR 中文识别模型：NuGet 只带拉丁模型，中文 rec 模型自备 -->
-    <None Update="models\zh\**\*"
-          CopyToOutputDirectory="PreserveNewest"
-          ExcludeFromSingleFile="true" />
+    <None Update="models\zh\**\*" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
 </Project>

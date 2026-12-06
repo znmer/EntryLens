@@ -7,11 +7,13 @@
 ## 1. 一句话 & 坐标
 
 - 产品：**EntryLens** —— Windows 划词 AI 查询工具。选中文字按快捷键，鼠标旁不抢焦点弹窗流式显示解释；没选中时进入截图框选 + 本地 OCR 识别。
-- 仓库：https://github.com/znmer/EntryLens （**私有**），默认分支 `main`。
+- 仓库：https://github.com/znmer/EntryLens （**PUBLIC，MIT**），默认分支 `main`。
 - 本地目录：`D:\Workspace\WorkBuddy_Workspace\EntryLens`（2026-12-05 从 `术语查询工具` 改名）。
 - 作者/版权：`ZNmer` / `© 2026 ZNmer`，exe 元数据在 `EntryLens/EntryLens.csproj`。
-- 当前版本：代码 **0.11.1**（本地构建，**未推送**）；对外发布 **0.9.3**（远端 main `9c2c3d0`，GitHub Release `v0.9.3`）。0.9.4~0.11.1 的改动都还在本地未提交。
-- 形态：绿色单文件 exe + `wco_data/` + `models/`，解压即用，无需安装 .NET。
+- 当前版本：**1.1.1**（安装版 + 自动更新，Velopack）。对外发布从 v1.0.0（绿色 zip）起，v1.1.1 起改为安装包。
+- 形态：**两种**
+  - 安装版（主）：`EntryLens-win-Setup.exe` → `%LocalAppData%\EntryLens\{current, Update.exe, config.json, data\}`，桌面/开始菜单快捷方式，`设置 → 应用` 可卸载，自动更新。
+  - 便携版（备）：单文件 exe + `wco_data/` + `models/` + `data/` + `config.json`，解压即用，无更新入口。
 
 ## 2. 现在怎么跑（本机）
 
@@ -26,15 +28,18 @@ cd D:\Workspace\WorkBuddy_Workspace\EntryLens
 dotnet run --project EntryLens
 ```
 
-- 配置：`publish\config.json`（exe 同目录，便携）。**里面是真实 API Key，不能提交、不能进 zip**。
-- 运行数据：默认全部在 `publish\data\`（`history.db` / `dict\` / `logs\` / `uitest\`），删掉程序文件夹就全清。
-  - 解析顺序：环境变量 `ENTRYLENS_DATA` → 程序目录可写则 `程序目录\data` → 否则退回 `%LocalAppData%\EntryLens`（只读盘如 Program Files）。`Services/AppPaths.cs` 是唯一出处，别再手写路径。
-  - 启动时会把旧版散在 `%LocalAppData%\EntryLens` 的历史/词库/日志/自检图搬进 `data\`，搬完删空旧目录；搬不动就留着并在日志写明。
+- 配置与数据路径（`Services/AppPaths.cs` 是唯一出处，别再手写路径）：
+  - 安装版：`config.json` 与 `data\` 都在 `%LocalAppData%\EntryLens\`，即 `current\` 的上一级。**更新只替换 `current\`**，所以这两样必须留在这里，放进去就等于每次更新清空。
+  - 便携版 / 直接跑 `publish\`：`publish\config.json` + `publish\data\`。
+  - 环境变量 `ENTRYLENS_DATA=<目录>` 可强行指定数据根目录。
+  - 启动时会把更早期散在 `%LocalAppData%\EntryLens` 的历史/词库/日志搬进当前根目录（安装版不参与，避免把 current\ 当旧目录）。
 - 日志：`data\logs\app-YYYYMMDD.log`（按天滚动，留 7 天）。
 - 模板配置：仓库根 `config.sample.json`（空 Key，分发包用它）。
 - **调试产物路径**：`EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.exe`（TFM 是 net8.0-windows10.0.19041.0）。别在 `net8.0-windows` 之类的旧目录里找——那里可能有改名前的残留 exe，会跑到旧代码。**交付/自检一律用 `publish\EntryLens.exe`**。
 - **自检必须在沙盒外跑**：GUI 版要建窗口、写数据目录，在受限环境里会被静默杀掉（exit=1、无日志）。
-- 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `EntryLens` 值 = `"<exe路径>" --autostart`。
+- 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `EntryLens` 值 = `"<启动器>" --autostart`。
+  - 安装版必须指向 `%LocalAppData%\EntryLens\EntryLens.exe`（stub），不能指 `current\` 里的 exe——每次更新路径都会变。`AppPaths.LauncherExe` 负责这个。
+  - 卸载钩子 `VelopackApp.OnBeforeUninstallFastCallback` 会删掉这行，别改成手动清理。
 
 ## 3. 构建 / 发布
 
@@ -57,10 +62,9 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 要点：
 
 - `publish\` 里必须同时存在 `EntryLens.exe`、`wco_data\`、`models\`；只拷 exe 会导致微信 OCR/RapidOCR 缺组件。
-- `publish\config.json` 不会被 publish 覆盖（不是项目内容），发布前确认它保留着用户配置；做分发包时换成空 Key 的 `config.sample.json`。
-- 发布包结构（`dist\EntryLens-x.y.z-win64\`）：`EntryLens.exe` + `wco_data\` + `models\` + `config.json`（空 Key）+ `README.txt`，压缩后约 140MB。
+- `publish\config.json` 不会被 publish 覆盖（不是项目内容）；`publish\data\` 是真实数据。两者都不进任何分发包。
+- 安装包不走 `publish\` 整目录：`dev.bat pack` 会先把 exe + `wco_data\` + `models\` 拷进干净的 `packstage\`，断言里面没有 `config.json` / `data\`，再交给 `vpk`。
 - 发布前先 `Stop-Process -Name EntryLens`，否则覆盖 exe 会失败（文件被占用）。
-- 打包 & 校验：`Compress-Archive` 后 `Get-FileHash -Algorithm SHA256`，SHA 写进 Release 说明。
 
 ## 4. 代码地图
 
@@ -81,7 +85,8 @@ EntryLens/
   ScreenCaptureWindow.*      全屏透明框选：提示条、十字光标、选区尺寸、GDI 截屏
   ResultPopupWindow.*        不抢焦点结果弹窗：Markdown 流式渲染、拖动/缩放/复制/点击原文编辑
   Services/
-    AppPaths.cs              数据目录唯一出处：ENTRYLENS_DATA → 程序目录\data → %LocalAppData%（含旧数据迁移）
+    AppPaths.cs              路径唯一出处：安装版 → %LocalAppData%\EntryLens\{config.json,data}\；便携版 → 程序目录；ENTRYLENS_DATA 可覆盖
+    UpdateService.cs         自动更新（Velopack + GitHub Source）；只对安装版可用，环境变量 ENTRYLENS_UPDATE_SOURCE 可指向本地源自测
     Markdown/                 Typora 主题 → Markdown 排版
       TyporaThemeParser.cs    只认排版相关规则的迷你 CSS 解析器（颜色/字体/标题 em）
       MarkdownThemeCatalog.cs 扫描 %APPDATA%\Typora\themes 与 themes\，按修改时间缓存
@@ -114,7 +119,8 @@ EntryLens/
 assets/wco_data/             微信 OCR 运行时（60MB，不进仓库，仅内测包）
 libs/WeChatOcr.dll           微信 OCR 托管壳（源码仓库保留以便编译）
 docs/                        项目书、取词框架、上线清单、差距对比、本文档、预览图
-dev.bat                      build / run / publish / pack 快捷脚本
+dev.bat                      build / run / publish / pack（Velopack 安装包）/ zip（绿色包）
+                             ★ 必须 GBK + CRLF，否则 cmd 把每行当命令执行
 ```
 
 ## 5. 关键机制（改代码前先看）
@@ -205,26 +211,38 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
 
 ## 8. 发布流程（现在的做法）
 
-1. 改 `EntryLens/EntryLens.csproj` 的 `<Version>`；在 `CHANGELOG.md` 顶部加一节。
-2. `dotnet build` / `--selftest` / `--uitest` 全过；必要时在 `publish` 目录实际点一遍。
-3. `dev.bat pack` 一条命令完成「发布 + 组装 + 压缩 + 算 SHA256」：
-   - 内部先 `dotnet publish` 到 `publish\`（exe 约 94MB）；
-   - 再按**白名单**拷进 `dist\EntryLens-<版本>-win64\`：`EntryLens.exe`、`wco_data\`、`models\`、`config.sample.json`（改名 `config.json`，空 Key）、`README.md`、`NOTICE.md`、`LICENSE`；
-   - 脚本会断言包里没有 `data\`——`publish\data\` 是真实历史、`publish\config.json` 带真实 Key，**绝不能整目录压缩**；
-   - 产物：同名 zip + `dist\SHA256SUMS.txt`。
-4. 本地 `git commit`；推送/发 Release：
-   - 本机 `github.com:443` 网络时好时坏：`git push` 偶发可用；实在不行用 Git Data API 脚本（历史做法）或 `gh release create` 上传附件（`uploads.github.com` 一般可通）。
-   - `gh release create vX.Y.Z --title ... --notes-file ... dist\EntryLens-x.y.z-win64.zip`。
-5. 本机重启 `publish\EntryLens.exe` 验证（自启注册表会被自动改写为新路径）。
+1. 改 `EntryLens/EntryLens.csproj` 的 `<Version>`；在 `CHANGELOG.md` 顶部加一节（`vpk` 会把这一节嵌进入口清单，所以别把整份 CHANGELOG 传给它）。
+2. `dev.bat build` → `publish\EntryLens.exe --selftest` → `--uitest` 全过。
+3. `dev.bat pack`：发布 + 组 `packstage\` + `vpk pack`，产物在 `releases\`：
+   - `EntryLens-win-Setup.exe`（安装包，约 150MB）
+   - `EntryLens-win-Portable.zip`（便携包）
+   - `EntryLens-<版本>-full.nupkg` + `releases.win.json` + `assets.win.json`（自动更新靠这几个，**必须一起上传**）
+   - 目录里留着上一版 nupkg 时，`vpk` 会自动生成 `-delta.nupkg`（实测 1.1.0→1.1.1 只 409KB）。重打同一个版本号会报错，先删 `releases\` 或升版本。
+4. 本地 `git commit`；上传 Release：
+   - `git push`（`github.com:443` 时好时坏，不行走 Git Data API）。
+   - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。
+   - **只传 zip 不传 nupkg，自动更新就查不到。** 客户端靠 `releases.win.json` 找包。
+5. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
 
-> 用户要求：**小改动不推送，攒到重大改动再推**。1.0.0 是首个公开版本，LICENSE / NOTICE / 首启引导 / 打包脚本都已就位。
+### 更新链路怎么自测（不发 Release）
+
+```bash
+# 1) 本地起一个源（releases 目录）
+ENTRYLENS_UPDATE_SOURCE="D:/.../EntryLens/releases" publish/EntryLens.exe --updatetest
+# 2) 想连"替换 + 重启"一起验：加 ENTRYLENS_UPDATE_APPLY=1
+```
+
+`--updatetest` 只写日志不建窗口。日志里看 `更新自测：发现新版本 X` / `下载完成`。
+验证数据安全：更新后在 `%LocalAppData%\EntryLens\` 放一个标记文件，重跑一次更新，标记还在就说明没被 `current\` 替换波及。
+
+> 用户要求：**小改动不推送，攒到重大改动再推**。
 
 ## 9. 已知问题 / 技术债 / 待办
 
 - **取词"选了词直接进截图"未复现**：日志显示 L1 UIA + L2 剪贴板都真空（0.9.4 已加 UIA 重试、剪贴板等修饰键松开 + 重试、前台进程日志）。若再出现，让用户提供 `前台进程=...` 那行，重点怀疑：管理员窗口、受保护窗口、前台窗口并非用户以为的那个。
-- **0.9.4 ~ 0.11.1 全部未提交/未推送**：远端 main 仍是 `9c2c3d0`（0.9.4 前），Release 最新 v0.9.3。用户要求"小改不推、攒大改再推"，下次一起推。
-- **无 LICENSE / 微信 OCR 授权风险**：`libs/WeChatOcr.dll` + `assets/wco_data/` 来自腾讯客户端（上游标注"仅学习用途"）。私有仓库 + 内测群发没问题；公开需删该链路或条件编译，只留 RapidOCR。
-- **无安装包/自动更新/代码签名**、**性能基线未实测**、**设置深度不足**、**无单元测试** —— 详见 [路线图](EntryLens-路线图.md)。
+- **代码签名没有**：Azure Artifact Signing 的个人资格只开放美国/加拿大，OV 证书需 ¥1000+/年且要 USB 令牌，EV 从 2024 起也不跳过 SmartScreen。结论是不做，README 里写清「点更多信息 → 仍要运行」。
+- **自动更新的两个隐性前提**：GitHub Release 必须同时挂 `.nupkg` 与 `releases.win.json`（只挂 zip 就查不到）；`ConfigFile` 与 `data\` 必须在 `current\` 之外，否则一更新就清空。
+- **性能基线未实测**、**设置深度不足**、**无单元测试** —— 详见 [路线图](EntryLens-路线图.md)。
 - **全局鼠标钩子必须跑独立线程**（0.11.3 已改）：`WH_MOUSE_LL` 的回调由**安装它的线程**同步执行，装在 UI 线程上时，UI 忙一次（流式重排 40~70ms）整个系统的鼠标就卡一次——表现为「按完快捷键后一段一段卡」。现在统一走 `Services/GlobalMouseHookService`（自带消息循环的独立线程），新增钩子相关功能不要再自己 `SetWindowsHookEx`。
 - **文档与实现的一处长期偏差**：早期框架写了"鼠标拖拽手势自动触发"，实际只有快捷键 + 鼠标中键/侧键；现已在 [取词框架](EntryLens-取词框架.md) 顶部标注，若实现需重写 `Hooks/`。
 - **`docs/EntryLens-项目书.md` §12 是 0.9.x 历史存档**（§12.5/12.6 已被 0.9.3 的识别方式收敛取代），0.9.4 之后的改动看 CHANGELOG，不要拿 §12 当现状。

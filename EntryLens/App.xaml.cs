@@ -7,6 +7,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
+using Velopack;
 using EntryLens.Helpers;
 using EntryLens.Hooks;
 using EntryLens.Services;
@@ -20,6 +21,32 @@ namespace EntryLens;
 public partial class App : Application
 {
     private ServiceProvider? _provider;
+
+    public App()
+    {
+        // 必须最早执行：Velopack 在安装/更新/卸载时会带特殊参数拉起本进程，
+        // 处理完立即退出，不能先建窗口、写日志或占单实例锁。
+        // 非安装态（直接跑 publish 目录）调用是空操作。
+        VelopackApp.Build()
+            // 卸载前把开机自启那行注册表删掉，否则重装/卸载后开机会报「找不到文件」
+            .OnBeforeUninstallFastCallback(_ => RemoveAutoStartEntry())
+            .Run();
+    }
+
+    /// <summary>卸载钩子：清理 HKCU Run 项。这里不能依赖 AppPaths / 日志（可能还没初始化）。</summary>
+    private static void RemoveAutoStartEntry()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            key?.DeleteValue("EntryLens", throwOnMissingValue: false);
+        }
+        catch
+        {
+            // 卸载流程里失败也不该阻塞，最坏是留一行死链
+        }
+    }
 
     /// <summary>单实例互斥体：防止双开导致两套托盘/热键/钩子。</summary>
     private Mutex? _singleInstanceMutex;
@@ -68,7 +95,16 @@ public partial class App : Application
 
         foreach (var note in AppPaths.Notes)
             Log.Information("数据目录：{Note}", note);
-        Log.Information("数据根目录：{Root}（便携={Portable}）", AppPaths.Root, AppPaths.IsPortable);
+        Log.Information("数据根目录：{Root}（便携={Portable}，安装版={Installed}）",
+            AppPaths.Root, AppPaths.IsPortable, AppPaths.IsInstalled);
+
+        // 更新链路自测：只在开发时用，跑完直接退出，不建窗口、不占单实例锁
+        if (e.Args.Any(a => a.Equals("--updatetest", StringComparison.OrdinalIgnoreCase)))
+        {
+            Task.Run(RunUpdateTestAsync).GetAwaiter().GetResult();
+            Shutdown();
+            return;
+        }
 
         LaunchedByAutoStart = e.Args.Any(a =>
             a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
@@ -757,6 +793,14 @@ public partial class App : Application
                     RenderWindowToPng(main, file);
                     Log.Information("UI 自检·页面已渲染：{Key} → {File}", key, file);
 
+                    // 常规/模型页比一屏高：再拍一张滚到底的，省得每次改底部都要手点着看
+                    if (key is "general" or "model" && ScrollPageToEnd(main.PageHost.Content as DependencyObject))
+                    {
+                        await Task.Delay(250);
+                        RenderWindowToPng(main, file.Replace(".png", "-bottom.png"));
+                        Log.Information("UI 自检·页面底部已渲染：{Key} → {File}", key, file);
+                    }
+
                     // 模型页比窗口高，末尾的「截图识别」单独拍一张，别让回归图漏掉它
                     if (key == "model" && FindScrollViewer(main.PageHost.Content as System.Windows.DependencyObject) is { } pageScroll)
                     {
@@ -1243,6 +1287,72 @@ public partial class App : Application
             ? MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTDOWN
             : MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTUP;
         PInvoke.SendInput([input], Marshal.SizeOf<INPUT>());
+    }
+
+    /// <summary>页面里有 ScrollViewer 就滚到底（验证长页面底部用），返回是否找到。</summary>
+    private static bool ScrollPageToEnd(DependencyObject? root)
+    {
+        var viewer = FindDescendant<System.Windows.Controls.ScrollViewer>(root);
+        if (viewer is null)
+            return false;
+
+        viewer.ScrollToEnd();
+        return true;
+    }
+
+    private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
+    {
+        if (root is null)
+            return null;
+
+        if (root is T hit)
+            return hit;
+
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var found = FindDescendant<T>(System.Windows.Media.VisualTreeHelper.GetChild(root, i));
+            if (found is not null)
+                return found;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 更新链路自测（<c>--updatetest</c>）：查一次、有就下载，只写日志不重启。
+    /// 用 <c>ENTRYLENS_UPDATE_SOURCE</c> 指向本地 HTTP 源，免得为了验证去发一个真 Release。
+    /// </summary>
+    private static async Task RunUpdateTestAsync()
+    {
+        var service = new Services.UpdateService();
+        Log.Information("更新自测：安装态={Installed} 当前版本={Version} 源={Source}",
+            AppPaths.IsInstalled,
+            service.CurrentVersion,
+            Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_SOURCE") ?? "github");
+
+        if (!service.CanUpdate)
+        {
+            Log.Warning("更新自测：不是安装版，没有 Update.exe，跳过");
+            return;
+        }
+
+        var info = await service.CheckAsync();
+        if (info is null)
+        {
+            Log.Information("更新自测：已是最新，无可用更新");
+            return;
+        }
+
+        Log.Information("更新自测：发现新版本 {Version}", info.TargetFullRelease.Version);
+        await service.DownloadAsync(info, p => Log.Information("更新自测：下载 {Percent}%", p));
+        Log.Information("更新自测：下载完成，包已就绪（未重启）");
+
+        if (Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_APPLY") == "1")
+        {
+            Log.Information("更新自测：换上新版本并重启");
+            service.ApplyAndRestart(info);
+        }
     }
 
     /// <summary>把窗口视觉树渲染成 PNG（验证布局用，不依赖屏幕截图）。</summary>

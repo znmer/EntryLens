@@ -48,8 +48,8 @@ public enum ThemeMode
 /// </summary>
 public sealed class AppSettings
 {
-    private static readonly string ConfigPath =
-        Path.Combine(AppContext.BaseDirectory, "config.json");
+    // 便携版：exe 同目录；安装版：安装根目录（更新只替换 current，不会覆盖配置）
+    private static readonly string ConfigPath = AppPaths.ConfigFile;
 
     /// <summary>
     /// 配置结构版本。用于「老配置升级到新默认」这类一次性迁移。

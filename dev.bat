@@ -5,12 +5,13 @@ REM 本机系统 dotnet 只有 6.0/10.0 运行时，无 8.0 运行时；
 REM 用便携版 .NET 8 SDK 自带的 runtime 跑，必须设 DOTNET_ROOT。
 
 set "DOTNET_ROOT=D:\DevEnv\03_Tools\dotnet-sdk\dotnet-8.0.413"
-set "PATH=%DOTNET_ROOT%;%PATH%"
+set "PATH=%DOTNET_ROOT%;%USERPROFILE%\.dotnet\tools;%PATH%"
 
 if "%1"=="run" goto :run
 if "%1"=="build" goto :build
 if "%1"=="publish" goto :publish
 if "%1"=="pack" goto :pack
+if "%1"=="zip" goto :zip
 
 REM 默认：直接运行已编译产物
 dotnet EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.dll
@@ -29,11 +30,11 @@ call :do_publish
 goto :eof
 
 REM ======================================================================
-REM 打包分发包：只按白名单拷贝，绝不整目录压缩。
+REM 绿色 zip 包（免安装，手动更新）：只按白名单拷贝，绝不整目录压缩。
 REM publish\ 里躺着 data\（真实历史）和带 Key 的 config.json，一旦整个压进去就泄了。
 REM 成品：dist\EntryLens-<版本>-win64\ + 同名 zip + SHA256SUMS.txt
 REM ======================================================================
-:pack
+:zip
 call :do_publish
 if errorlevel 1 goto :eof
 
@@ -92,4 +93,51 @@ if errorlevel 1 (
   exit /b 1
 )
 echo 已发布到 publish\EntryLens.exe（双击即用，无需 .NET 环境）
+goto :eof
+
+REM ======================================================================
+REM 安装包 + 自动更新（Velopack）
+REM 只拷 exe + wco_data + models 到 packstage\：config.json 与 data\ 绝不能进包。
+REM 安装版的数据落在 %LocalAppData%\EntryLens\（current\ 之外），更新不会覆盖。
+REM 成品：releases\EntryLens-<版本>-Setup.exe、-Portable.zip、nupkg、releases.win.json
+REM ======================================================================
+:pack
+call :do_publish
+if errorlevel 1 goto :eof
+
+set "VER="
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "(Select-Xml -Path 'EntryLens\EntryLens.csproj' -XPath '/Project/PropertyGroup/Version').Node.InnerText.Trim()"`) do set "VER=%%v"
+if not defined VER (
+  echo [x] 读不到 EntryLens.csproj 里的 Version
+  goto :eof
+)
+
+echo.
+echo === 准备干净的打包目录 packstage\ ===
+if exist packstage rd /s /q packstage
+mkdir packstage
+copy /y "publish\EntryLens.exe" "packstage\" >nul || goto :pack_fail
+xcopy "publish\wco_data" "packstage\wco_data\" /e /i /q /y >nul || goto :pack_fail
+xcopy "publish\models" "packstage\models\" /e /i /q /y >nul || goto :pack_fail
+
+if exist "packstage\config.json" (
+  echo [x] packstage 里出现了 config.json（可能带 Key），已中止
+  goto :eof
+)
+if exist "packstage\data" (
+  echo [x] packstage 里出现了 data\，打包脚本有误
+  goto :eof
+)
+
+echo === vpk pack %VER% ===
+vpk pack --packId EntryLens --packVersion %VER% --packDir packstage --mainExe EntryLens.exe --runtime win-x64 --packTitle EntryLens --packAuthors ZNmer --icon "EntryLens\Assets\app.ico" -o releases || goto :pack_fail
+
+echo.
+echo 完成，产物在 releases\：
+dir /b releases
+for %%f in ("releases\EntryLens-%VER%-Setup.exe") do echo 安装包：%%~ff  %%~zf 字节
+goto :eof
+
+:pack_fail
+echo [x] 打包失败，看上面的错误
 goto :eof

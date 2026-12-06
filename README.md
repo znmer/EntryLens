@@ -3,7 +3,8 @@
 > A hotkey-driven AI lookup lens for any word, term, error or code snippet.
 > 选中任意文字按快捷键，鼠标旁弹出 AI 解释；没选中时自动进入截图 OCR 查询。
 
-**[下载最新版](https://github.com/znmer/EntryLens/releases/latest)** · 绿色版，解压即用，不需要安装 .NET
+**[下载安装包](https://github.com/znmer/EntryLens/releases/latest)** · 双击安装，自动更新，不需要安装 .NET
+> 不想安装也可以用同页的 `-Portable.zip`：解压即用，不写注册表，但不会自动更新。
 
 ![主界面](docs/images/main-window.png)
 
@@ -36,16 +37,18 @@
 ## 系统要求
 
 - Windows 11 x64（日常使用环境）；Windows 10 19041+ 理论可用，未系统测试
-- 运行：不需要安装 .NET，发布包是自包含单文件（约 140MB，其中 OCR 组件 85MB）
+- 运行：不需要安装 .NET；安装包约 150MB，装完约 320MB（其中 OCR 组件 85MB）
 - 构建：.NET 8 SDK
 
 ## 快速开始
 
-1. 解压 zip，保持 `EntryLens.exe`、`wco_data/`、`models/` 在同一个目录
-2. 双击 `EntryLens.exe`
-3. 首次启动会停在「模型」页：到 [platform.deepseek.com](https://platform.deepseek.com/api_keys) 创建 Key，粘进输入框，点「测试」确认可用（也可以改用环境变量 `DEEPSEEK_API_KEY`）
-4. 任意程序里选中文字 → 按快捷键（默认 `F8`，可在「热键」页改）；没选中文字时会进入截图框选
-5. 想用鼠标触发：在「热键」页勾选中键 / 侧键，注意勾上后这些键原有的滚动、前进后退会失效（界面里有说明）
+1. 运行 `EntryLens-win-Setup.exe`：装到 `%LocalAppData%\EntryLens`，不需要管理员权限，桌面和开始菜单会出现快捷方式
+2. 首次启动会停在「模型」页：到 [platform.deepseek.com](https://platform.deepseek.com/api_keys) 创建 Key，粘进输入框，点「测试」确认可用（也可以改用环境变量 `DEEPSEEK_API_KEY`）
+3. 任意程序里选中文字 → 按快捷键（默认 `F8`，可在「热键」页改）；没选中文字时会进入截图框选
+4. 想用鼠标触发：在「热键」页勾选中键 / 侧键，注意勾上后这些键原有的滚动、前进后退会失效（界面里有说明）
+5. 以后有新版本：「常规 → 关于 → 检查更新」，下载完自动重启；也可以不理会
+
+> 便携版：解压 `-Portable.zip`，保持 `EntryLens.exe`、`wco_data/`、`models/` 同级后双击。数据在 `data\`，没有更新入口。
 
 > 发布包自带 `wco_data/`（`WeChatOCR.exe` + 模型，约 61MB），截图识别默认用它，完全离线。
 > 这部分是从微信客户端提取的第三方二进制，**不适用本项目的 MIT 许可**，分发与版本兼容性风险见 [NOTICE.md](NOTICE.md)。
@@ -61,13 +64,14 @@
 `wco_data/` 不在程序目录。从发布包补齐，或直接在「模型」页把引擎切成 RapidOCR。
 
 **Key 存在哪？会不会上传**
-明文存在程序目录的 `config.json`，只用于调用你自己配置的接口。不要把整个文件夹发给别人。
+明文存在 `config.json`（安装版在 `%LocalAppData%\EntryLens\`，便携版在 exe 旁边），只用于调用你自己配置的接口。不要把整个文件夹发给别人。
 
 **怎么开机自启**
-「常规」页打开开关 → 写一行注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\EntryLens`。要彻底清干净：先关掉开关再删文件夹。
+「常规」页打开开关 → 写一行注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\EntryLens`。安装版卸载时会自动删掉这一行；便携版要自己先关掉开关再删文件夹。
 
 **怎么升级**
-替换 `EntryLens.exe`、`wco_data/`、`models/` 即可，`config.json` 与 `data/` 留着不动。目前没有自动更新。
+安装版：设置页「常规 → 关于 → 检查更新」，有新版显示版本号，点一下下载（多数情况下只下几 MB 的增量）并重启。密钥、历史、设置都在更新范围之外，不会被动。
+便携版：重新下载解压，把旧的 `config.json` 与 `data/` 挪过去。
 
 **取不到词**
 管理员权限的窗口（任务管理器、部分安装程序）受 UIPI 限制无法取词；Lua/Electron 类程序偶发拿不到选区，会退化到剪贴板再退到截图。
@@ -121,22 +125,34 @@ dev.bat                build / run / publish / pack 脚本
 
 ## 数据放在哪
 
-绿色版，数据都在程序文件夹里，删掉文件夹就等于卸载干净：
+**安装版**——`config.json` 与 `data\` 都在安装根目录，位于 `current\`（程序文件）之外，所以更新替换程序时不会碰它们：
+
+```
+%LocalAppData%\EntryLens\
+├─ EntryLens.exe       启动器（快捷方式指它，更新后路径不变）
+├─ Update.exe          安装/更新/卸载
+├─ config.json         设置（含 Key，明文）
+├─ data\               运行数据：history.db、dict\、logs\、uitest\、stats\
+└─ current\            程序本体，每次更新整目录替换
+```
+
+卸载走「设置 → 应用 → EntryLens → 卸载」，会连 `data\` 一起删掉——想留历史就先复制出来。
+
+**便携版**——数据都在解压出来的文件夹里，删掉文件夹就等于卸载：
 
 ```
 EntryLens\
 ├─ EntryLens.exe
-├─ config.json         设置（含 Key，明文）
-├─ wco_data\  models\  识别组件
-└─ data\               运行数据：history.db、dict\、logs\、uitest\、stats\
+├─ config.json
+├─ wco_data\  models\
+└─ data\
 ```
 
-- 程序文件夹不可写时（例如放进 `Program Files`）自动改用 `%LocalAppData%\EntryLens`，「常规」页的「数据文件夹」会显示实际位置。
 - 想放到别处（同步盘、U 盘）：设环境变量 `ENTRYLENS_DATA=<目录>`。
-- 从旧版本升级：首次启动会把原来散在 `%LocalAppData%\EntryLens` 的历史、词库、日志搬进 `data\`，搬完删除空目录。
-- 唯一留在外面的只有开机自启动那一行注册表；关掉开关再删文件夹即可。
+- 从 1.0 的绿色版升级到安装版：把旧文件夹里的 `config.json` 和 `data\` 复制到 `%LocalAppData%\EntryLens\` 即可。
 
-## 配置（`config.json`，exe 同目录）
+
+## 配置（`config.json`）
 
 ```json
 {
@@ -172,14 +188,15 @@ EntryLens\
 
 - 选中文本 / 截图识别出的文字会发送到配置的 OpenAI 兼容 API（默认 DeepSeek）用于查询；
 - 微信 OCR / RapidOCR 都是**本地离线**识别，截图不出本机；
-- 不采集遥测、不上传日志；日志、历史与配置只写本机程序目录。
+- 不采集遥测、不上传日志；日志、历史与配置只写本机（安装版的 `%LocalAppData%\EntryLens\`，便携版的程序文件夹）。
+- 唯一的外部请求：查询走你自己配置的接口，以及「检查更新」时向 GitHub 查一次最新版本号。
 
 ## 已知限制
 
 - 提权窗口（管理员程序）与密码框取不到文字（UIPI 设计边界）
 - 全屏独占游戏、部分远程桌面窗口截图可能失败
 - 微信 OCR 组件来自微信客户端，许可与微信版本兼容性风险见 NOTICE；引擎缺失时自动降级到 RapidOCR
-- 绿色版，没有安装程序与自动更新；升级靠替换文件
+- 安装包没有代码签名（证书成本），首次运行时 SmartScreen 会提示「未知发布者」
 
 ## 第三方与许可
 

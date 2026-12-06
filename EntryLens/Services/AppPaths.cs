@@ -1,24 +1,31 @@
 using System.IO;
+using Velopack.Locators;
 
 namespace EntryLens.Services;
 
 /// <summary>
-/// 运行期数据目录的唯一出处：历史库、本地词库、日志、自检图全部落在同一个根目录下。
+/// 运行期路径的唯一出处：历史库、本地词库、日志、自检图、配置文件全在这里解析。
 ///
-/// 取值优先级：
+/// 数据根目录优先级：
 /// 1. 环境变量 <c>ENTRYLENS_DATA</c>（指定绝对/相对路径，便于把数据放到同步盘或 U 盘）；
-/// 2. 程序目录可写 → <c>程序目录\data</c>（便携，删掉程序文件夹即清空全部数据）；
-/// 3. 程序目录只读（放在 Program Files 等）→ 退回 <c>%LocalAppData%\EntryLens</c>。
+/// 2. <b>Velopack 安装版</b> → <c>%LocalAppData%\EntryLens\data</c>（安装根目录下）。
+///    安装版的程序文件在 <c>current\</c>，每次更新会被整体替换，所以数据必须放在它外面；
+/// 3. 程序目录可写 → <c>程序目录\data</c>（便携，删掉程序文件夹即清空全部数据）；
+/// 4. 程序目录只读（放在 Program Files 等）→ 退回 <c>%LocalAppData%\EntryLens</c>。
 ///
-/// 注意：<c>config.json</c> 不在这个目录里，它一直在程序目录（要跟 exe 一起搬走）。
+/// 配置文件（含 API Key）同理：安装版放安装根目录（更新不覆盖、卸载会删），
+/// 便携版仍跟 exe 放一起。
 /// </summary>
 public static class AppPaths
 {
-    /// <summary>便携数据文件夹名（程序目录下）。</summary>
+    /// <summary>数据文件夹名。</summary>
     public const string DataFolderName = "data";
 
     /// <summary>旧版本的数据根目录名（%LocalAppData% 下）。</summary>
     private const string LegacyFolderName = "EntryLens";
+
+    /// <summary>安装版主程序名，用于拼开机自启要指向的垫片（stub）路径。</summary>
+    private const string ExeName = "EntryLens.exe";
 
     private static readonly List<string> _notes = new();
 
@@ -28,11 +35,33 @@ public static class AppPaths
     /// <summary>数据根目录。</summary>
     public static string Root { get; }
 
-    /// <summary>数据是否跟着程序目录走（false 表示退回了 %LocalAppData%）。</summary>
+    /// <summary>配置文件路径（含 API Key）。</summary>
+    public static string ConfigFile { get; }
+
+    /// <summary>数据是否跟着程序目录走（false 表示不跟程序目录）。</summary>
     public static bool IsPortable { get; }
 
-    /// <summary>旧版本数据目录（只有当它还存在时非空）。</summary>
+    /// <summary>是否运行在 Velopack 安装版里（决定「检查更新」可用与否）。</summary>
+    public static bool IsInstalled { get; }
+
+    /// <summary>
+    /// 安装版的启动垫片路径（<c>%LocalAppData%\EntryLens\EntryLens.exe</c>）。
+    /// 开机自启必须指它：它不在 <c>current\</c> 里，更新后依然有效。
+    /// 便携版为 null。
+    /// </summary>
+    public static string? LauncherExe { get; }
+
+    /// <summary>旧版本数据目录（只有当它还存在、且不是当前根目录时非空）。</summary>
     public static string? LegacyRoot { get; }
+
+    /// <summary>
+    /// 界面「程序文件夹」要显示的路径：安装版是安装根目录（<c>current</c> 的上一级，用户能认的那种），
+    /// 便携版就是 exe 所在目录。
+    /// </summary>
+    public static string ProgramFolder =>
+        LauncherExe is { } launcher
+            ? Path.GetDirectoryName(launcher) ?? AppContext.BaseDirectory
+            : AppContext.BaseDirectory;
 
     public static string Logs => Path.Combine(Root, "logs");
 
@@ -45,42 +74,91 @@ public static class AppPaths
 
     static AppPaths()
     {
-        var legacy = Path.Combine(
+        var userDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             LegacyFolderName);
-        LegacyRoot = legacy;
+
+        var locator = TryInstalledLocator();
+
+        string root;
+        string configFile;
+        string? launcher = null;
+        var isPortable = false;
+        var isInstalled = locator is not null;
 
         try
         {
             var custom = Environment.GetEnvironmentVariable("ENTRYLENS_DATA");
             if (!string.IsNullOrWhiteSpace(custom))
             {
-                Root = Path.GetFullPath(custom);
-                IsPortable = false;
-                Directory.CreateDirectory(Root);
-                _notes.Add($"数据目录由环境变量指定：{Root}");
-                return;
+                root = Path.GetFullPath(custom);
+                configFile = Path.Combine(root, "config.json");
+                Directory.CreateDirectory(root);
+                _notes.Add($"数据目录由环境变量指定：{root}");
             }
-
-            var beside = Path.Combine(AppContext.BaseDirectory, DataFolderName);
-            if (CanWrite(beside))
+            else if (locator is not null)
             {
-                Root = beside;
-                IsPortable = true;
-                return;
+                // 安装版：current\ 会被整目录替换，数据和配置都放它的上一级
+                root = Path.Combine(locator.RootAppDir, DataFolderName);
+                configFile = Path.Combine(locator.RootAppDir, "config.json");
+                launcher = Path.Combine(locator.RootAppDir, ExeName);
+                Directory.CreateDirectory(root);
+                _notes.Add($"安装版：数据放在 {root}（更新只替换 current，不会覆盖这里）");
             }
-
-            Root = legacy;
-            IsPortable = false;
-            Directory.CreateDirectory(Root);
-            _notes.Add($"程序目录不可写，数据放在用户目录：{Root}");
+            else
+            {
+                var beside = Path.Combine(AppContext.BaseDirectory, DataFolderName);
+                if (CanWrite(beside))
+                {
+                    root = beside;
+                    configFile = Path.Combine(AppContext.BaseDirectory, "config.json");
+                    isPortable = true;
+                }
+                else
+                {
+                    root = userDir;
+                    configFile = Path.Combine(AppContext.BaseDirectory, "config.json");
+                    Directory.CreateDirectory(root);
+                    _notes.Add($"程序目录不可写，数据放在用户目录：{root}");
+                }
+            }
         }
         catch (Exception ex)
         {
-            Root = Path.Combine(Path.GetTempPath(), LegacyFolderName);
-            IsPortable = false;
-            try { Directory.CreateDirectory(Root); } catch { /* 兜底目录也建不出来就只能忍着 */ }
-            _notes.Add($"数据目录解析失败（{ex.Message}），暂用临时目录：{Root}");
+            root = Path.Combine(Path.GetTempPath(), LegacyFolderName);
+            configFile = Path.Combine(root, "config.json");
+            try { Directory.CreateDirectory(root); } catch { /* 兜底目录也建不出来就只能忍着 */ }
+            _notes.Add($"数据目录解析失败（{ex.Message}），暂用临时目录：{root}");
+        }
+
+        Root = root;
+        ConfigFile = configFile;
+        LauncherExe = launcher;
+        IsInstalled = isInstalled;
+        IsPortable = isPortable;
+
+        // 安装版下 userDir 就是安装根目录（里面是 current\、Update.exe），不能当"旧数据"去清扫
+        LegacyRoot = isInstalled ? null : userDir;
+    }
+
+    /// <summary>
+    /// 取已安装的 Velopack 上下文。未安装（直接跑 publish / 调试目录）时返回 null。
+    /// 必须在 <c>VelopackApp.Build().Run()</c> 之后才可靠，所以只容错不抛。
+    /// </summary>
+    private static IVelopackLocator? TryInstalledLocator()
+    {
+        try
+        {
+            var locator = VelopackLocator.Current;
+            if (locator is null)
+                return null;
+
+            // 没有已安装版本号 = 只是从解压目录直接跑，不算安装态
+            return locator.CurrentlyInstalledVersion is null ? null : locator;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -106,12 +184,18 @@ public static class AppPaths
     /// <summary>
     /// 启动时第一件事调用（早于日志初始化）：解析目录，并把旧版散在 %LocalAppData%\EntryLens 的
     /// 数据搬进当前根目录——搬完删空旧目录，做到「删程序文件夹 = 全清」。
+    ///
+    /// 安装版不参与这套清扫（<see cref="LegacyRoot"/> 为 null），只做一次防御：
+    /// 万一旧包里把 config.json 误装进了 current\，把它提到安装根目录去，免得下次更新丢 Key。
     /// </summary>
     public static void Ensure()
     {
         try
         {
             Directory.CreateDirectory(Root);
+
+            if (IsInstalled)
+                RescueConfigFromCurrent();
 
             var legacy = LegacyRoot;
             if (string.IsNullOrEmpty(legacy) || !Directory.Exists(legacy))
@@ -144,6 +228,27 @@ public static class AppPaths
         catch (Exception ex)
         {
             _notes.Add($"数据目录初始化失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>安装版：把误留在 current\ 里的 config.json（含 Key）提到安装根目录。</summary>
+    private static void RescueConfigFromCurrent()
+    {
+        try
+        {
+            if (File.Exists(ConfigFile))
+                return;
+
+            var beside = Path.Combine(AppContext.BaseDirectory, "config.json");
+            if (!File.Exists(beside))
+                return;
+
+            File.Copy(beside, ConfigFile, overwrite: false);
+            _notes.Add($"已把配置从程序目录提到安装根目录：{ConfigFile}");
+        }
+        catch
+        {
+            // 提不出来就下次启动再试，不影响使用
         }
     }
 
