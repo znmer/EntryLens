@@ -5,17 +5,13 @@ using Serilog.Events;
 namespace EntryLens.Services;
 
 /// <summary>
-/// 日志初始化：写文件到 %LocalAppData%\EntryLens\logs\，按天滚动、保留 7 天。
+/// 日志初始化：写到 <see cref="AppPaths.Logs"/>（默认程序目录\data\logs），按天滚动、保留 7 天。
 /// 启动时第一件事就调 <see cref="Initialize"/>，之后全工程用 <c>Log.Information(...)</c> 打点。
 /// </summary>
 public static class LogService
 {
     /// <summary>日志目录（界面「打开日志」按钮用）。</summary>
-    public static string Directory { get; } =
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "EntryLens",
-            "logs");
+    public static string Directory => AppPaths.Logs;
 
     /// <summary>当前日志文件路径（按天滚动，取当天的）。</summary>
     public static string CurrentFile =>

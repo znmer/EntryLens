@@ -9,7 +9,7 @@ namespace EntryLens.Services;
 
 /// <summary>
 /// 诊断日志导出：把最近的日志、系统信息、脱敏后的配置打成一个 zip，
-/// 方便内测用户一鍵反馈（不用教他们去 %LocalAppData% 找文件）。
+/// 方便内测用户一鍵反馈（不用教他们去数据目录里找文件）。
 /// </summary>
 public sealed class DiagnosticsService
 {
@@ -45,6 +45,8 @@ public sealed class DiagnosticsService
             info.AppendLine($"Runtime: {Environment.Version}");
             info.AppendLine($"Process: {Environment.ProcessPath}");
             info.AppendLine($"BaseDir: {AppContext.BaseDirectory}");
+            info.AppendLine($"DataDir: {AppPaths.Root}（便携={AppPaths.IsPortable}）");
+            info.AppendLine($"LegacyDataDir: {AppPaths.LegacyRoot}（存在={Directory.Exists(AppPaths.LegacyRoot)}）");
             info.AppendLine($"PrimaryScreen: {SystemParameters.PrimaryScreenWidth}x{SystemParameters.PrimaryScreenHeight}");
             info.AppendLine($"ExportedAt: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             File.WriteAllText(Path.Combine(work, "system-info.txt"), info.ToString(), Encoding.UTF8);

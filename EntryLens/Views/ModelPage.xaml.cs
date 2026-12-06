@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -34,6 +35,35 @@ public partial class ModelPage : UserControl
 
         InitializeComponent();
         Load();
+        RefreshWelcome();
+    }
+
+    /// <summary>
+    /// 没 Key 就把引导卡摆出来，有 Key 就收起来。
+    ///
+    /// 为什么不做「首次启动才显示一次」的标记：没 Key 的软件根本用不了，
+    /// 每次启动都提示不算打扰；而有 Key 的人永远看不到它，不需要额外状态。
+    /// </summary>
+    private void RefreshWelcome()
+        => WelcomeBanner.Visibility = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    private void OpenKeyPortal_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "https://platform.deepseek.com/api_keys",
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开 Key 申请页失败");
+            SetTestResult("没能打开浏览器，请手动访问 platform.deepseek.com。", State.Warning);
+        }
     }
 
     private void Load()
@@ -238,6 +268,7 @@ public partial class ModelPage : UserControl
             !string.IsNullOrEmpty(_settings.CustomPrompt));
 
         SetTestResult(message, State.Normal);
+        RefreshWelcome();
         SettingsChanged?.Invoke();
     }
 

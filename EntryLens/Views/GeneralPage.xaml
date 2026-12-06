@@ -99,6 +99,22 @@
                                    Margin="16,0,0,0" VerticalAlignment="Center"
                                    Click="OpenAppFolderBtn_Click"/>
                     </Grid>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="数据文件夹" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock x:Name="DataFolderText" Style="{StaticResource SettingDescription}"/>
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" Content="打开" Height="32" MinWidth="96"
+                                   Margin="16,0,0,0" VerticalAlignment="Center"
+                                   Click="OpenDataFolderBtn_Click"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 

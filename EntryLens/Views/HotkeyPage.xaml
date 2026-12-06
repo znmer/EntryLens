@@ -1,7 +1,8 @@
 <UserControl x:Class="EntryLens.Views.HotkeyPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:EntryLens.Views.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
         <StackPanel>
 
@@ -17,7 +18,11 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="当前快捷键" Style="{StaticResource SettingTitle}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="当前快捷键" Style="{StaticResource SettingTitle}"/>
+                                <controls:HintMark Margin="6,0,0,0"
+                                                   Hint="避免使用 Ctrl+C / Ctrl+A 这类编辑器常用键。"/>
+                            </StackPanel>
                             <TextBlock x:Name="HotKeyText" Text="F8" FontSize="20" FontWeight="SemiBold"
                                        Margin="0,6,0,0"
                                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
@@ -27,11 +32,6 @@
                                    Margin="16,0,0,0" VerticalAlignment="Center"
                                    Click="ChangeHotKeyBtn_Click"/>
                     </Grid>
-
-                    <Border Style="{StaticResource CardDivider}"/>
-
-                    <TextBlock Margin="16,12,16,14" Style="{StaticResource SettingDescription}"
-                               Text="避免使用 Ctrl+C / Ctrl+A 这类编辑器常用键。"/>
                 </StackPanel>
             </Border>
 
@@ -55,7 +55,11 @@
                     <Border Style="{StaticResource CardDivider}"/>
 
                     <StackPanel Margin="16,14">
-                        <TextBlock Text="用哪个键触发" Style="{StaticResource SettingTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="用哪个键触发" Style="{StaticResource SettingTitle}"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                              Hint="这些键原有的功能会失效：中键滚动与粘贴、侧键前进后退。"/>
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <CheckBox x:Name="MiddleBtnCheck" Content="中键" Margin="0,0,28,0"
                                       Checked="MouseButtons_Changed" Unchecked="MouseButtons_Changed"/>
@@ -64,9 +68,6 @@
                             <CheckBox x:Name="XButton2Check" Content="侧键（前进）"
                                       Checked="MouseButtons_Changed" Unchecked="MouseButtons_Changed"/>
                         </StackPanel>
-                        <TextBlock Style="{StaticResource SettingDescription}" Margin="0,10,0,0"
-                                   TextWrapping="Wrap"
-                                   Text="这些键原有的功能会失效：中键滚动与粘贴、侧键前进后退。"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -80,9 +81,11 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,16,0">
-                        <TextBlock Text="全屏时暂停使用快捷键" Style="{StaticResource SettingTitle}"/>
-                        <TextBlock Style="{StaticResource SettingDescription}" TextWrapping="Wrap"
-                                   Text="全屏时快捷键暂时失效，按键交还给该程序。常用 F11 浏览网页就不必开。"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="全屏时暂停使用快捷键" Style="{StaticResource SettingTitle}"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                              Hint="全屏时快捷键暂时失效，按键交还给该程序。常用 F11 浏览网页就不必开。"/>
+                        </StackPanel>
                     </StackPanel>
                     <ui:ToggleSwitch Grid.Column="1" x:Name="PauseFullScreenSwitch"
                                      VerticalAlignment="Top" Margin="16,2,0,0"

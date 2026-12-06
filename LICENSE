@@ -1,0 +1,35 @@
+MIT License
+
+Copyright (c) 2026 ZNmer
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+例外（不属于本许可证范围）
+
+本许可证仅覆盖本项目作者编写的源代码与文档。
+
+`libs/WeChatOcr.dll` 与 `wco_data/`（含 `WeChatOCR.exe`、`mmmojo_64.dll` 及模型文件）
+是从腾讯微信客户端提取的第三方二进制与数据，版权归腾讯公司所有；其托管壳来自
+ZGGSONG/WeChatOcr，上游仓库标注"仅学习用途 / for learning purposes only"。
+本项目按原样随包分发，不对此类文件主张任何权利，也不为其提供任何担保。
+若权利人或平台提出异议，将立即从发布包中移除。
+
+详见 NOTICE.md。

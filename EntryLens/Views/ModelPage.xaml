@@ -7,6 +7,29 @@
 
             <TextBlock Text="模型" Style="{StaticResource PageTitle}"/>
 
+            <!-- 还没有 Key 时的引导：不写进教程，就摆在最上面，配好自动消失 -->
+            <Border x:Name="WelcomeBanner" Visibility="Collapsed" Margin="0,14,0,2"
+                    CornerRadius="8" Padding="16,14" BorderThickness="1"
+                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="填入 API Key 就能开始"
+                                   FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                        <TextBlock Margin="0,6,20,0" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="在 platform.deepseek.com 创建 Key，粘到下面的输入框，点「测试」确认。"/>
+                    </StackPanel>
+                    <ui:Button Grid.Column="1" Content="打开申请页" Height="32" MinWidth="104"
+                               VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
+                </Grid>
+            </Border>
+
             <!-- ===== 接口 ===== -->
             <TextBlock Text="接口" Style="{StaticResource GroupTitle}" Margin="2,12,0,8"/>
             <Border Style="{StaticResource SettingsCard}">

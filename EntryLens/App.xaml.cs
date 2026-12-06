@@ -59,8 +59,16 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 数据目录必须在最早的时机定下来：解析便携/用户目录，并把旧版散在
+        // %LocalAppData%\EntryLens 的历史、词库、日志搬进来（搬完删空旧目录）
+        AppPaths.Ensure();
+
         // 日志必须最先初始化，后面所有环节才有记录可查
         LogService.Initialize();
+
+        foreach (var note in AppPaths.Notes)
+            Log.Information("数据目录：{Note}", note);
+        Log.Information("数据根目录：{Root}（便携={Portable}）", AppPaths.Root, AppPaths.IsPortable);
 
         LaunchedByAutoStart = e.Args.Any(a =>
             a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
@@ -153,8 +161,31 @@ public partial class App : Application
         // 开机自启动拉起时直接进托盘，不弹窗打扰
         var startMinimized = LaunchedByAutoStart &&
                              _provider.GetRequiredService<AppSettings>().StartMinimized;
-        if (!startMinimized)
+        if (startMinimized)
+        {
+            // 隐藏启动也必须先把窗口句柄建出来：热键、鼠标钩子、单实例唤回都挂在
+            // MainWindow 的 SourceInitialized 上，那个事件只在 HWND 创建时触发一次。
+            // 不调 Show() 就没有句柄 → 托盘有图标、按快捷键却毫无反应，
+            // 直到用户点一次图标把主窗口显示出来。EnsureHandle 只建句柄、不显示窗口。
+            try
+            {
+                _ = new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
+                Log.Debug("隐藏启动：已提前创建主窗口句柄（热键/钩子可在后台注册）");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "隐藏启动时提前创建窗口句柄失败，热键要等主窗口显示后才生效");
+            }
+        }
+        else
+        {
             window.Show();
+
+            // 没有 Key 就停在「模型」页：否则新用户按了快捷键只会看到一条
+            // 「还没有填写 API Key」的报错，不知道下一步该做什么。
+            if (string.IsNullOrWhiteSpace(_provider.GetRequiredService<AppSettings>().EffectiveApiKey))
+                window.ShowPage("model");
+        }
 
         // 启动时把关键环境状态一次性写进日志，出问题时对照最快
         LogStartupDiagnostics();
@@ -796,9 +827,8 @@ public partial class App : Application
                     var shot = ScreenCapture.CaptureRegion(new ScreenRegion(
                         (int)tl.X, (int)tl.Y, (int)br.X, (int)br.Y));
 
-                    var shotDir = System.IO.Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "EntryLens");
+                    var shotDir = AppPaths.TestOutput;
+                    System.IO.Directory.CreateDirectory(shotDir);
                     var shotPath = System.IO.Path.Combine(shotDir, "uitest-real-window.png");
 
                     System.IO.File.WriteAllBytes(shotPath,
@@ -1104,9 +1134,7 @@ public partial class App : Application
             width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         bitmap.Render(visual);
 
-        var dir = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "EntryLens");
+        var dir = AppPaths.TestOutput;
         System.IO.Directory.CreateDirectory(dir);
 
         var path = System.IO.Path.Combine(dir, "uitest-placement.png");
@@ -1251,9 +1279,7 @@ public partial class App : Application
             }
         }
 
-        var dir = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "EntryLens");
+        var dir = AppPaths.TestOutput;
         System.IO.Directory.CreateDirectory(dir);
 
         var path = System.IO.Path.Combine(dir, fileName);

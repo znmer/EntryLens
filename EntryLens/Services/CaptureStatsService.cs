@@ -50,7 +50,7 @@ public sealed class CaptureStatsService
 
     public CaptureStatsService()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "stats");
+        var dir = Path.Combine(AppPaths.Root, "stats");
         Directory.CreateDirectory(dir);
         _filePath = Path.Combine(dir, "captures.jsonl");
 
@@ -115,7 +115,8 @@ public sealed class CaptureStatsService
     /// </summary>
     public string ExportCsv()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "stats");
+        var dir = Path.Combine(AppPaths.Root, "stats");
+        Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"captures-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
 
         lock (_gate)

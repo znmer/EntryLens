@@ -68,7 +68,7 @@ public sealed class LocalDictionaryService
     /// <summary>
     /// 查找词库，按优先级：
     /// 1. exe 同目录 dict/（便携模式，用户手动放的完整词库优先）
-    /// 2. %LocalAppData%\EntryLens\dict（程序自动建的内置词库）
+    /// 2. 数据目录 dict/（默认程序目录\data\dict，程序自动建的内置词库）
     /// 3. 开发机约定目录
     /// </summary>
     private static string? LocateDatabase()

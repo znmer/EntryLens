@@ -1,0 +1,45 @@
+<UserControl x:Class="EntryLens.Views.Controls.HintMark"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root"
+             VerticalAlignment="Center">
+    <!-- 小问号：默认不占地方，点一下才把说明弹出来。给「想看的人」看，不给所有人看。 -->
+    <Grid VerticalAlignment="Center">
+        <Border x:Name="Mark" Width="12" Height="12" CornerRadius="6" BorderThickness="1"
+                BorderBrush="{DynamicResource TextFillColorTertiaryBrush}"
+                Cursor="Hand"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="说明"
+                MouseLeftButtonUp="Mark_Click">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background"
+                                    Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <TextBlock Text="?" FontSize="9" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       IsHitTestVisible="False"/>
+        </Border>
+
+        <Popup x:Name="Tip" StaysOpen="False" AllowsTransparency="True"
+               Placement="Bottom" PlacementTarget="{Binding ElementName=Mark}"
+               VerticalOffset="4"
+               Closed="Tip_Closed">
+            <Border MaxWidth="300" Padding="12,9" CornerRadius="6"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <TextBlock x:Name="TipText" TextWrapping="Wrap"
+                           FontSize="12" LineHeight="18"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

@@ -118,7 +118,8 @@
 
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel>
+                                <!-- 右侧留白：滚动条紧贴内容时「复制 / 截图识别」会被压住 -->
+                                <StackPanel Margin="0,0,6,0">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -177,7 +178,7 @@
 
                         <!-- 答案 -->
                         <mdx:MarkdownScrollViewer Grid.Row="2" x:Name="DetailAnswer"
-                                                  Margin="20,0,12,0" Padding="0"
+                                                  Margin="20,0,4,0" Padding="0"
                                                   BorderThickness="0" Background="Transparent"
                                                   FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
                                                   FontSize="13"
@@ -185,7 +186,16 @@
                                                   IsSelectionEnabled="True"
                                                   VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled"
-                                                  MarkdownStyle="{x:Static mdx:MarkdownStyle.Compact}"/>
+                                                  MarkdownStyle="{x:Static mdx:MarkdownStyle.Compact}">
+                            <!-- MdXaml 的 MarkdownScrollViewer 是 UserControl，它自己的 Padding 不会传给
+                                 内部 ScrollViewer，所以直接给内部滚动容器留出滚动条宽度，
+                                 否则正文右端会顶到滚动条上（长答案时很明显）。 -->
+                            <mdx:MarkdownScrollViewer.Resources>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Padding" Value="0,0,6,0"/>
+                                </Style>
+                            </mdx:MarkdownScrollViewer.Resources>
+                        </mdx:MarkdownScrollViewer>
 
                         <!-- 操作 -->
                         <Border Grid.Row="3" Padding="20,12,20,16" Margin="0,8,0,0"

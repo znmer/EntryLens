@@ -15,12 +15,9 @@ public static class DictionaryBootstrapper
     public const string FileName = "stardict.db";
 
     /// <summary>
-    /// 自动生成的词库放在用户数据目录，避免在 exe 所在目录（可能在桌面）留下文件夹。
+    /// 自动生成的词库放在数据目录（默认程序目录\data\dict），跟历史、日志同一个根。
     /// </summary>
-    public static string DefaultDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "EntryLens",
-        "dict");
+    public static string DefaultDirectory => AppPaths.Dictionary;
 
     /// <summary>
     /// 确保词库存在。返回 true 表示本次新建了词库。

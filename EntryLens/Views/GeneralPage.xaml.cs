@@ -47,6 +47,9 @@ public partial class GeneralPage : UserControl
         };
 
         AppFolderText.Text = AppContext.BaseDirectory;
+        DataFolderText.Text = AppPaths.IsPortable
+            ? AppPaths.Root
+            : $"{AppPaths.Root}（程序文件夹不可写，改用此处）";
 
         _loading = false;
     }
@@ -149,6 +152,24 @@ public partial class GeneralPage : UserControl
         catch (Exception ex)
         {
             Log.Warning(ex, "打开程序文件夹失败");
+            ShowHint($"打开失败：{ex.Message}");
+        }
+    }
+
+    private void OpenDataFolderBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(AppPaths.Root);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = AppPaths.Root,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开数据文件夹失败");
             ShowHint($"打开失败：{ex.Message}");
         }
     }

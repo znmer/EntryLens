@@ -1,31 +1,95 @@
 @echo off
-REM EntryLens Â· å¼€å‘ç¯å¢ƒè„šæœ¬
-REM æœ¬æœºç³»ç»Ÿ dotnet åªæœ‰ 6.0/10.0 è¿è¡Œæ—¶ï¼Œæ—  8.0 è¿è¡Œæ—¶ï¼›
-REM ç”¨ä¾¿æºç‰ˆ .NET 8 SDK è‡ªå¸¦çš„ runtime è·‘ï¼Œå¿…é¡»è®¾ DOTNET_ROOTã€‚
+setlocal
+REM EntryLens ¡¤ ¿ª·¢»·¾³½Å±¾
+REM ±¾»úÏµÍ³ dotnet Ö»ÓĞ 6.0/10.0 ÔËĞĞÊ±£¬ÎŞ 8.0 ÔËĞĞÊ±£»
+REM ÓÃ±ãĞ¯°æ .NET 8 SDK ×Ô´øµÄ runtime ÅÜ£¬±ØĞëÉè DOTNET_ROOT¡£
 
 set "DOTNET_ROOT=D:\DevEnv\03_Tools\dotnet-sdk\dotnet-8.0.413"
 set "PATH=%DOTNET_ROOT%;%PATH%"
 
-if "%1"=="run" (
-  dotnet run --project EntryLens
-  goto :eof
-)
+if "%1"=="run" goto :run
+if "%1"=="build" goto :build
+if "%1"=="publish" goto :publish
+if "%1"=="pack" goto :pack
 
-if "%1"=="build" (
-  dotnet build EntryLens
-  goto :eof
-)
-
-if "%1"=="publish" (
-  REM æ¸…ç†æ—§ç‰ˆæœ¬ï¼ˆæ”¹åå‰çš„ EntryLens.exe / pdbï¼‰ï¼Œé¿å…å‘å¸ƒç›®å½•é‡Œä¸¤ä¸ª exe
-  if exist publish\EntryLens.exe del /q publish\EntryLens.exe
-  if exist publish\EntryLens.pdb del /q publish\EntryLens.pdb
-  dotnet publish EntryLens -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
-  echo.
-  echo å·²å‘å¸ƒåˆ° publish\EntryLens.exeï¼ˆåŒå‡»å³ç”¨ï¼Œæ— éœ€ .NET ç¯å¢ƒï¼‰
-  goto :eof
-)
-
-REM é»˜è®¤ï¼šç›´æ¥è¿è¡Œå·²ç¼–è¯‘äº§ç‰©
+REM Ä¬ÈÏ£ºÖ±½ÓÔËĞĞÒÑ±àÒë²úÎï
 dotnet EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.dll
+goto :eof
 
+:run
+dotnet run --project EntryLens
+goto :eof
+
+:build
+dotnet build EntryLens
+goto :eof
+
+:publish
+call :do_publish
+goto :eof
+
+REM ======================================================================
+REM ´ò°ü·Ö·¢°ü£ºÖ»°´°×Ãûµ¥¿½±´£¬¾ø²»ÕûÄ¿Â¼Ñ¹Ëõ¡£
+REM publish\ ÀïÌÉ×Å data\£¨ÕæÊµÀúÊ·£©ºÍ´ø Key µÄ config.json£¬Ò»µ©Õû¸öÑ¹½øÈ¥¾ÍĞ¹ÁË¡£
+REM ³ÉÆ·£ºdist\EntryLens-<°æ±¾>-win64\ + Í¬Ãû zip + SHA256SUMS.txt
+REM ======================================================================
+:pack
+call :do_publish
+if errorlevel 1 goto :eof
+
+set "VER="
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "(Select-Xml -Path 'EntryLens\EntryLens.csproj' -XPath '/Project/PropertyGroup/Version').Node.InnerText.Trim()"`) do set "VER=%%v"
+if not defined VER (
+  echo [x] ¶Á²»µ½ EntryLens.csproj ÀïµÄ Version
+  goto :eof
+)
+
+set "OUT=dist\EntryLens-%VER%-win64"
+set "ZIP=dist\EntryLens-%VER%-win64.zip"
+
+echo.
+echo === ×é×° %OUT% ===
+if exist "%OUT%" rd /s /q "%OUT%"
+mkdir "%OUT%"
+
+copy /y "publish\EntryLens.exe" "%OUT%\" >nul || goto :pack_fail
+xcopy "publish\wco_data" "%OUT%\wco_data\" /e /i /q /y >nul || goto :pack_fail
+xcopy "publish\models" "%OUT%\models\" /e /i /q /y >nul || goto :pack_fail
+copy /y "config.sample.json" "%OUT%\config.json" >nul || goto :pack_fail
+copy /y "README.md" "%OUT%\" >nul || goto :pack_fail
+copy /y "NOTICE.md" "%OUT%\" >nul || goto :pack_fail
+copy /y "LICENSE" "%OUT%\" >nul || goto :pack_fail
+
+REM °×Ãûµ¥Ö®ÍâµÄÈÎºÎ¶«Î÷¶¼²»¸Ã³öÏÖÔÚ°üÀï£¬³öÏÖ¾ÍÊÇ½Å±¾Ğ´´íÁË
+if exist "%OUT%\data" (
+  echo [x] °üÀï³öÏÖÁË data\£¬´ò°ü½Å±¾ÓĞÎó
+  goto :eof
+)
+
+echo === Ñ¹Ëõ ===
+if exist "%ZIP%" del /q "%ZIP%"
+powershell -NoProfile -Command "Compress-Archive -Path '%OUT%' -DestinationPath '%ZIP%' -Force" || goto :pack_fail
+
+echo === Ğ£ÑéºÍ ===
+powershell -NoProfile -Command "$h=(Get-FileHash -Algorithm SHA256 '%ZIP%').Hash.ToLower(); Set-Content -Path 'dist\SHA256SUMS.txt' -Value ($h + '  ' + (Split-Path -Leaf '%ZIP%')) -Encoding ascii" || goto :pack_fail
+
+for %%f in ("%ZIP%") do echo.
+for %%f in ("%ZIP%") do echo Íê³É£º%%~ff  %%~zf ×Ö½Ú
+type "dist\SHA256SUMS.txt"
+goto :eof
+
+:pack_fail
+echo [x] ´ò°üÖĞ¶Ï£¬¼ì²éÉÏÃæµÄ±¨´í
+goto :eof
+
+:do_publish
+REM ÇåÀí¾É°æ±¾£¨¸ÄÃûÇ°µÄ EntryLens.exe / pdb£©£¬±ÜÃâ·¢²¼Ä¿Â¼ÀïÁ½¸ö exe
+if exist publish\EntryLens.exe del /q publish\EntryLens.exe
+if exist publish\EntryLens.pdb del /q publish\EntryLens.pdb
+dotnet publish EntryLens -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
+if errorlevel 1 (
+  echo [x] ·¢²¼Ê§°Ü
+  exit /b 1
+)
+echo ÒÑ·¢²¼µ½ publish\EntryLens.exe£¨Ë«»÷¼´ÓÃ£¬ÎŞĞè .NET »·¾³£©
+goto :eof

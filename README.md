@@ -3,6 +3,8 @@
 > A hotkey-driven AI lookup lens for any word, term, error or code snippet.
 > 选中任意文字按快捷键，鼠标旁弹出 AI 解释；没选中时自动进入截图 OCR 查询。
 
+**[下载最新版](https://github.com/znmer/EntryLens/releases/latest)** · 绿色版，解压即用，不需要安装 .NET
+
 ![主界面](docs/images/main-window.png)
 
 ## 功能
@@ -15,11 +17,11 @@
 - **一体化主界面**：左侧标签栏（常规 / 查询页 / 模型 / 热键 / 历史 / 帮助），与设置页合并成一个窗口；标签栏宽度可拖动（180~420px，记住宽度）
 - **查询历史**：本地 SQLite，搜索、查看完整答案、重新查询、复制、删除、清空
 - **设置可调**：热键 + 鼠标触发键、API 端点/Key/模型、截图识别引擎、回答语言、自定义提示词、弹窗文字大小与尺寸、点击外部是否关闭、界面主题、开机自启/托盘启动
-- **两种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX，备选）
-- **流式输出**：先回显原文，再逐字追加答案；本地词典 → LRU 缓存 → 大模型三级查询链
+- **两种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX，备选，缺组件时自动顶上）
+- **流式输出**：先回显原文，再逐字追加答案；本地词典 → 缓存 → 大模型三级查询链，流式可关
 - **托盘常驻**：全局热键 + 鼠标中键/侧键触发，开机自启；**单实例**（重复启动唤醒已有窗口）
-- **首次运行引导**：没 Key / OCR 引擎不可用时主窗口顶部横幅提示
-- **可诊断**：Serilog 日志、`--selftest`（截图+OCR 自检）、`--uitest`（UI 渲染/定位/复制/诊断导出自检）、**一键导出诊断 zip**（脱敏配置）
+- **首次运行引导**：没有 Key 时启动直接停在「模型」页并给出填写指引；识别引擎组件缺失时在设置页说明
+- **可诊断**：Serilog 日志、`--selftest`（截图+OCR 自检）、`--uitest`（界面渲染自检）、一键导出诊断 zip（配置脱敏）
 
 ## 截图
 
@@ -33,68 +35,106 @@
 
 ## 系统要求
 
-- Windows 11 x64（Win10 22H2 未测）
-- 运行：无需安装 .NET（发布包是自包含单文件）
-- 构建：.NET 8 SDK（本机使用便携版 SDK，见 `dev.bat`）
+- Windows 11 x64（日常使用环境）；Windows 10 19041+ 理论可用，未系统测试
+- 运行：不需要安装 .NET，发布包是自包含单文件（约 140MB，其中 OCR 组件 85MB）
+- 构建：.NET 8 SDK
 
-## 快速开始（发布包）
+## 快速开始
 
-1. 解压 zip（保持 `EntryLens.exe`、`wco_data/`、`models/` 在同一目录）
+1. 解压 zip，保持 `EntryLens.exe`、`wco_data/`、`models/` 在同一个目录
 2. 双击 `EntryLens.exe`
-3. 主窗口左侧「模型」页填 API Key（DeepSeek 兼容端点；也可用环境变量 `DEEPSEEK_API_KEY`）
-4. 任意程序选中文字 → 按快捷键（默认 F8，在「热键」页修改）
+3. 首次启动会停在「模型」页：到 [platform.deepseek.com](https://platform.deepseek.com/api_keys) 创建 Key，粘进输入框，点「测试」确认可用（也可以改用环境变量 `DEEPSEEK_API_KEY`）
+4. 任意程序里选中文字 → 按快捷键（默认 `F8`，可在「热键」页改）；没选中文字时会进入截图框选
+5. 想用鼠标触发：在「热键」页勾选中键 / 侧键，注意勾上后这些键原有的滚动、前进后退会失效（界面里有说明）
 
-> 微信 OCR 依赖 `wco_data/`（WeChatOCR.exe + mmmojo + 模型）。该目录来自腾讯客户端，
-> **不随仓库分发**，只在本机/内测包中使用；缺失时会自动改用 RapidOCR（如果可用）。
+> 发布包自带 `wco_data/`（`WeChatOCR.exe` + 模型，约 61MB），截图识别默认用它，完全离线。
+> 这部分是从微信客户端提取的第三方二进制，**不适用本项目的 MIT 许可**，分发与版本兼容性风险见 [NOTICE.md](NOTICE.md)。
+> 不需要的话删掉 `wco_data/`，程序会自动改用 RapidOCR。
+
+## 常见问题
+
+**Windows 提示「未知发布者」/ 杀软拦截**
+发布包没有代码签名（证书成本），SmartScreen 会拦一次。点「更多信息 → 仍要运行」。
+个别杀软对「全局热键 + 低级鼠标钩子」敏感，加白名单即可；源码可自查，取词与截图都只在本机。
+
+**截图识别提示组件缺失**
+`wco_data/` 不在程序目录。从发布包补齐，或直接在「模型」页把引擎切成 RapidOCR。
+
+**Key 存在哪？会不会上传**
+明文存在程序目录的 `config.json`，只用于调用你自己配置的接口。不要把整个文件夹发给别人。
+
+**怎么开机自启**
+「常规」页打开开关 → 写一行注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\EntryLens`。要彻底清干净：先关掉开关再删文件夹。
+
+**怎么升级**
+替换 `EntryLens.exe`、`wco_data/`、`models/` 即可，`config.json` 与 `data/` 留着不动。目前没有自动更新。
+
+**取不到词**
+管理员权限的窗口（任务管理器、部分安装程序）受 UIPI 限制无法取词；Lua/Electron 类程序偶发拿不到选区，会退化到剪贴板再退到截图。
 
 ## 从源码构建
 
 ```powershell
-# 使用便携版 .NET 8 SDK（本机环境）
-$env:DOTNET_ROOT='D:\DevEnv\03_Tools\dotnet-sdk\dotnet-8.0.413'
-$env:PATH="$env:DOTNET_ROOT;$env:PATH"
-
 dotnet build EntryLens
 dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -o publish
 ```
 
-> `libs/WeChatOcr.dll` 是微信 OCR 的托管壳（来自 STranslate 插件，仅学习用途），仓库保留以便编译；
-> `EntryLens/models/zh/` 是 RapidOCR 中文识别模型（PaddleOCR，Apache-2.0）。
-> `assets/wco_data/` 与 `libs/WeChatOcr.dll` 若用于公开发布需自行评估授权。
+仓库不提交 `assets/wco_data/`（61MB 第三方二进制），所以自行构建的包默认只有 RapidOCR；
+想用微信 OCR 时，把官方发布包里的 `wco_data/` 放到 exe 旁即可。`libs/WeChatOcr.dll` 保留在仓库里以便编译。
+`EntryLens/models/zh/` 是 RapidOCR 中文模型（PaddleOCR，Apache-2.0）。
+
+本机开发用 `dev.bat`：`dev.bat build` / `dev.bat run` / `dev.bat publish` / `dev.bat pack`。
+`pack` 按白名单组装 `dist\EntryLens-<版本>-win64\`（exe + wco_data + models + 空 Key 配置 + 文档）并生成 zip 与 SHA256。
 
 ## 目录结构
 
 ```
-EntryLens.sln          解决方案（0.9.1 起工程目录/命名空间统一为 EntryLens）
+EntryLens.sln          解决方案
 EntryLens/             WPF 工程（net8.0-windows10.0.19041.0）
-  Assets/              应用图标（app.ico + 各尺寸 png + 原图）
+  Assets/              应用图标（app.ico + 各尺寸 png）
   Helpers/             UIA 取词、剪贴板、截图、剪贴板写入
   Hooks/               鼠标钩子/触发
   Views/               六个设置页（常规/查询页/模型/热键/历史/帮助）
   Services/            查询链、OCR 引擎、设置、日志、托盘、统计、诊断导出
     Markdown/          Typora 主题解析与 FlowDocument 样式
     Ocr/               ITextRecognizer + 微信/RapidOCR 实现
-  models/zh/           RapidOCR 中文模型（可选）
-assets/wco_data/       微信 OCR 运行时（不进仓库）
+  models/zh/           RapidOCR 中文模型
+assets/wco_data/       微信 OCR 运行时（不进仓库，仅发布包）
 docs/                  交接文档、项目书、取词框架、路线图、预览图
-dev.bat                build / run / publish 脚本
+dev.bat                build / run / publish / pack 脚本
 ```
 
-> 源码仓库**不提交 exe**（94MB 单文件构建产物）——发布包走 GitHub Releases 或群文件，
-> 构建产物目录 `publish/`、`dist/` 已在 `.gitignore` 中排除。
+> 源码仓库不提交 exe（94MB 单文件构建产物）——发布包走 GitHub Releases。
+> `publish/`、`dist/` 已在 `.gitignore` 中排除。
 
-## 文档
+## 性能（本机自测）
 
-| 文件 | 内容 |
-|---|---|
-| [docs/EntryLens-交接文档.md](docs/EntryLens-交接文档.md) | **现状/构建发布/代码地图/排障/待办**（接手先看这个） |
-| [CHANGELOG.md](CHANGELOG.md) | 版本更新记录 |
-| [docs/EntryLens-路线图.md](docs/EntryLens-路线图.md) | 还没做的（发布形态/体验/工程）与明确不做的 |
-| [docs/EntryLens-项目书.md](docs/EntryLens-项目书.md) | 产品定位、技术选型、设计决策（§12 为 0.9.x 开发存档） |
-| [docs/EntryLens-取词框架.md](docs/EntryLens-取词框架.md) | 取词三级链、剪贴板取词、SendInput 细节 |
-| [NOTICE.md](NOTICE.md) | 第三方组件与许可 |
+| 指标 | 数值 | 说明 |
+|---|---|---|
+| 弹窗显示 | 2~8 ms | 弹窗实例复用后；首次创建约 570ms，已用启动空闲预热消掉 |
+| 流式重排 | 单次 40~70 ms（约 2200 字含表格/代码块） | 渲染间隔按实测耗时×5 自适应，120~450ms |
+| 记录裁剪 | 500 条 | 历史超出后自动删最旧 |
+
+单机自测数据，不是多机基准；实测方法与代码位置见 [交接文档](docs/EntryLens-交接文档.md)。
+
+## 数据放在哪
+
+绿色版，数据都在程序文件夹里，删掉文件夹就等于卸载干净：
+
+```
+EntryLens\
+├─ EntryLens.exe
+├─ config.json         设置（含 Key，明文）
+├─ wco_data\  models\  识别组件
+└─ data\               运行数据：history.db、dict\、logs\、uitest\、stats\
+```
+
+- 程序文件夹不可写时（例如放进 `Program Files`）自动改用 `%LocalAppData%\EntryLens`，「常规」页的「数据文件夹」会显示实际位置。
+- 想放到别处（同步盘、U 盘）：设环境变量 `ENTRYLENS_DATA=<目录>`。
+- 从旧版本升级：首次启动会把原来散在 `%LocalAppData%\EntryLens` 的历史、词库、日志搬进 `data\`，搬完删除空目录。
+- 唯一留在外面的只有开机自启动那一行注册表；关掉开关再删文件夹即可。
 
 ## 配置（`config.json`，exe 同目录）
 
@@ -126,34 +166,26 @@ dev.bat                build / run / publish 脚本
 }
 ```
 
-> 注意：`ApiKey` 以明文存 `config.json`（便携设计）。仓库 `.gitignore` 已排除该文件。
+> `ApiKey` 以明文存 `config.json`（便携设计）。仓库 `.gitignore` 已排除该文件。
 
 ## 隐私
 
 - 选中文本 / 截图识别出的文字会发送到配置的 OpenAI 兼容 API（默认 DeepSeek）用于查询；
-- 微信 OCR / RapidOCR 均为**本地离线**识别，截图不会发给模型；
-- 不采集遥测、不上传日志；日志与配置只写本机 `%LocalAppData%\EntryLens`。
+- 微信 OCR / RapidOCR 都是**本地离线**识别，截图不出本机；
+- 不采集遥测、不上传日志；日志、历史与配置只写本机程序目录。
 
 ## 已知限制
 
-- 提权窗口（管理员程序）与密码框取不到（UIPI 设计边界）
+- 提权窗口（管理员程序）与密码框取不到文字（UIPI 设计边界）
 - 全屏独占游戏、部分远程桌面窗口截图可能失败
-- 微信 OCR 数据不能公开分发；公开版本建议只带 RapidOCR
-- 暂无自动更新/安装包（内测版为绿色 zip）
+- 微信 OCR 组件来自微信客户端，许可与微信版本兼容性风险见 NOTICE；引擎缺失时自动降级到 RapidOCR
+- 绿色版，没有安装程序与自动更新；升级靠替换文件
 
-## 第三方
+## 第三方与许可
 
-见 [NOTICE.md](NOTICE.md)。微信 OCR 二进制与模型来自腾讯客户端，上游项目标注"仅学习用途"；
-本项目仅供个人学习使用，不对外分发该部分资源。
-
-## License
-
-暂未选择开源许可证（私有仓库）。如要公开，请先确定 LICENSE 并处理 `libs/WeChatOcr.dll`
-与 `wco_data/` 的授权问题。
+本项目代码以 [MIT](LICENSE) 发布。第三方组件清单见 [NOTICE.md](NOTICE.md)；
+其中 `libs/WeChatOcr.dll` 与 `wco_data/` 来自腾讯微信客户端，版权归腾讯，不适用 MIT，仅为个人学习使用而随包附带。
 
 ## Author
 
 ZNmer（[github.com/znmer](https://github.com/znmer)）
-
-
-

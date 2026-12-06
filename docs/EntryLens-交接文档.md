@@ -27,11 +27,13 @@ dotnet run --project EntryLens
 ```
 
 - 配置：`publish\config.json`（exe 同目录，便携）。**里面是真实 API Key，不能提交、不能进 zip**。
-- 日志：`%LocalAppData%\EntryLens\logs\app-YYYYMMDD.log`（按天滚动，留 7 天）。
-- 词库/统计/自检图：也在 `%LocalAppData%\EntryLens`。
+- 运行数据：默认全部在 `publish\data\`（`history.db` / `dict\` / `logs\` / `uitest\`），删掉程序文件夹就全清。
+  - 解析顺序：环境变量 `ENTRYLENS_DATA` → 程序目录可写则 `程序目录\data` → 否则退回 `%LocalAppData%\EntryLens`（只读盘如 Program Files）。`Services/AppPaths.cs` 是唯一出处，别再手写路径。
+  - 启动时会把旧版散在 `%LocalAppData%\EntryLens` 的历史/词库/日志/自检图搬进 `data\`，搬完删空旧目录；搬不动就留着并在日志写明。
+- 日志：`data\logs\app-YYYYMMDD.log`（按天滚动，留 7 天）。
 - 模板配置：仓库根 `config.sample.json`（空 Key，分发包用它）。
 - **调试产物路径**：`EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.exe`（TFM 是 net8.0-windows10.0.19041.0）。别在 `net8.0-windows` 之类的旧目录里找——那里可能有改名前的残留 exe，会跑到旧代码。**交付/自检一律用 `publish\EntryLens.exe`**。
-- **自检必须在沙盒外跑**：exe 要写 `%LocalAppData%`，在受限环境里会被静默杀掉（exit=1、无日志）。
+- **自检必须在沙盒外跑**：GUI 版要建窗口、写数据目录，在受限环境里会被静默杀掉（exit=1、无日志）。
 - 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `EntryLens` 值 = `"<exe路径>" --autostart`。
 
 ## 3. 构建 / 发布
@@ -69,7 +71,7 @@ EntryLens/
                              App.xaml 里放全站排版资源（PageTitle / SettingsCard / NavItemStyle）
   MainWindow.xaml(.cs)       一体化外壳：左标签栏 + 右侧页面切换；主题/热键/鼠标钩子在这里应用
   Views/                     六个内容页（Transient，由 MainWindow 缓存复用）
-    GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序目录
+    GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序文件夹与数据文件夹
     PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭、流式输出、Markdown 主题与预览
     ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词、截图识别引擎（失焦保存）
     HotkeyPage.*             热键：键盘组合键、鼠标触发
@@ -79,6 +81,7 @@ EntryLens/
   ScreenCaptureWindow.*      全屏透明框选：提示条、十字光标、选区尺寸、GDI 截屏
   ResultPopupWindow.*        不抢焦点结果弹窗：Markdown 流式渲染、拖动/缩放/复制/点击原文编辑
   Services/
+    AppPaths.cs              数据目录唯一出处：ENTRYLENS_DATA → 程序目录\data → %LocalAppData%（含旧数据迁移）
     Markdown/                 Typora 主题 → Markdown 排版
       TyporaThemeParser.cs    只认排版相关规则的迷你 CSS 解析器（颜色/字体/标题 em）
       MarkdownThemeCatalog.cs 扫描 %APPDATA%\Typora\themes 与 themes\，按修改时间缓存
@@ -86,7 +89,7 @@ EntryLens/
       MarkdownTheme.cs        主题模型 + 弹窗外壳配色
     ResultPopupStack.cs      弹窗栈：级联叠层、逐层关闭、最上层选区续查；最后一层关闭时隐藏留用（实例复用）
     CaptureCoordinator.cs    取词→(截图 OCR)→查询→弹窗 的编排；嵌套查询 + 历史写入
-    HistoryService.cs        查询历史（SQLite，%LocalAppData%\EntryLens\history.db，保留 500 条）
+    HistoryService.cs        查询历史（SQLite，data\history.db，保留 500 条）
     ImageTextService.cs      截图 → 选定 OCR 引擎（不可用自动换另一个）
     Ocr/                     ITextRecognizer + WeChatOcr / RapidOcr + OcrOutcome
     IQueryService.cs         查询接口（调用方只认它；实现链见下三行）
@@ -111,7 +114,7 @@ EntryLens/
 assets/wco_data/             微信 OCR 运行时（60MB，不进仓库，仅内测包）
 libs/WeChatOcr.dll           微信 OCR 托管壳（源码仓库保留以便编译）
 docs/                        项目书、取词框架、上线清单、差距对比、本文档、预览图
-dev.bat                      build / run / publish 快捷脚本
+dev.bat                      build / run / publish / pack 快捷脚本
 ```
 
 ## 5. 关键机制（改代码前先看）
@@ -130,6 +133,15 @@ dev.bat                      build / run / publish 快捷脚本
    外壳是**三列**：`NavColumn`（默认 232，Min 180 / Max 420）+ 7px 分割列 + 内容列。分割列里 1px 线贴左（与色差缝对齐）+ 透明 `GridSplitter`；`GridSplitter` 必须直接挂在被它调整的那个 Grid 上，套嵌套 Grid 会「能按能捕获但拖不动」。宽度松手写 `NavWidth`。
 9. **保存策略**：没有「保存」按钮。开关/下拉即时写盘；文本框失焦校验后写盘，非法值回滚并提示。新增设置项时记得在写盘处清 `IMemoryCache`（换模型/Key/提示词会让旧答案失效）。
 10. **历史**：`CaptureCoordinator.QueryAndShowAsync` 在流结束时把「查询词 + 完整答案 + 来源 + 前台进程名」交给 `HistoryService.Add`（后台线程）。只记有内容的回答，取消/失败不留记录。
+
+11. **启动时先有窗口句柄，才有热键**（0.11.9 修过的坑）：热键、鼠标钩子、单实例唤回、全屏守门都挂在 `MainWindow.SourceInitialized` 上，而该事件只在 HWND 创建时触发一次。开机自启「只进托盘」的分支如果不调 `Show()`，句柄就一直不存在 → 托盘有图标但按快捷键毫无反应，点一次图标显示窗口后才恢复。
+    - 现在 `App.OnStartup` 在 `startMinimized` 时先 `new WindowInteropHelper(window).EnsureHandle()`（只建句柄、不显示），把「注册」和「窗口可见」解耦。
+    - 以后再加重启/隐藏启动分支（例如 `--tray` 参数），同样要先 EnsureHandle，别依赖 `Show()`。
+    - 用户层排查：托盘图标在、快捷键没反应、点一下图标就好 —— 就是这条。
+
+12. **小问号提示 `Views/Controls/HintMark`**（0.11.9）：12px 细描边圆片，`Hint="…"` 传说明文字，点一下在下方弹出一行灰字，点别处自动收起。两个坑都跟 `Popup StaysOpen=False` 有关：
+    - 点击**必须挂 `MouseLeftButtonUp`**。挂在 `MouseDown` 时，弹层会在同一次点击「松手」时被关掉，体验变成「按住才显示」。
+    - 反过来挂 `MouseUp` 又会「关不上」：弹层开着时点问号，它会先被判定为点外面而关闭，紧接着这个 MouseUp 又把它打开。用 `Closed` 时间戳（250ms）挡掉这一下，同一次点击只当「关闭」处理。
 
 ## 6. config.json 字段
 
@@ -161,7 +173,7 @@ dev.bat                      build / run / publish 快捷脚本
 # 截图 + OCR + 设置页 自检（不弹主窗口，写完日志退出）
 EntryLens.exe --selftest
 
-# UI 自检：渲染 PNG 到 %LocalAppData%\EntryLens\uitest-*.png，并验证
+# UI 自检：渲染 PNG 到 data\uitest\uitest-*.png，并验证
 #   截图窗 OS 级命中 + 模拟框选、弹窗定位、复制、诊断导出、
 #   弹窗栈 3→2→1→0、Alt 组合键捕获/注册、主窗口六页渲染、点击原文编辑、
 #   分割线位置（应等于标签栏宽度）、分割条真实拖动（SendInput 模拟按下→拖动→松开）、
@@ -195,14 +207,17 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
 
 1. 改 `EntryLens/EntryLens.csproj` 的 `<Version>`；在 `CHANGELOG.md` 顶部加一节。
 2. `dotnet build` / `--selftest` / `--uitest` 全过；必要时在 `publish` 目录实际点一遍。
-3. `dev.bat publish` 生成 `publish\EntryLens.exe`（约 94MB）。
-4. 组装 `dist\EntryLens-x.y.z-win64\`（exe + wco_data + models + 空 Key config + README.txt），压缩、算 SHA256。
-5. 本地 `git commit`；推送/发 Release：
-   - 本机 `github.com:443` 网络时好时坏：`git push` 偶发可用，`git fetch` 容易挂；实在不行用 Git Data API 脚本（历史做法）或 `gh release create` 上传附件（`uploads.github.com` 一般可通）。
+3. `dev.bat pack` 一条命令完成「发布 + 组装 + 压缩 + 算 SHA256」：
+   - 内部先 `dotnet publish` 到 `publish\`（exe 约 94MB）；
+   - 再按**白名单**拷进 `dist\EntryLens-<版本>-win64\`：`EntryLens.exe`、`wco_data\`、`models\`、`config.sample.json`（改名 `config.json`，空 Key）、`README.md`、`NOTICE.md`、`LICENSE`；
+   - 脚本会断言包里没有 `data\`——`publish\data\` 是真实历史、`publish\config.json` 带真实 Key，**绝不能整目录压缩**；
+   - 产物：同名 zip + `dist\SHA256SUMS.txt`。
+4. 本地 `git commit`；推送/发 Release：
+   - 本机 `github.com:443` 网络时好时坏：`git push` 偶发可用；实在不行用 Git Data API 脚本（历史做法）或 `gh release create` 上传附件（`uploads.github.com` 一般可通）。
    - `gh release create vX.Y.Z --title ... --notes-file ... dist\EntryLens-x.y.z-win64.zip`。
-6. 本机重启 `publish\EntryLens.exe` 验证（自启注册表会被自动改写为新路径）。
+5. 本机重启 `publish\EntryLens.exe` 验证（自启注册表会被自动改写为新路径）。
 
-> 用户要求：**小改动不推送，攒到重大改动再推**。所以本地 0.9.4 目前是"已构建、已运行、未推送"的状态。
+> 用户要求：**小改动不推送，攒到重大改动再推**。1.0.0 是首个公开版本，LICENSE / NOTICE / 首启引导 / 打包脚本都已就位。
 
 ## 9. 已知问题 / 技术债 / 待办
 
@@ -232,7 +247,7 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
 ## 11. 接手第一小时建议
 
 1. 按 §2 跑起来 `publish\EntryLens.exe`，随便划词/截图各试一次。
-2. 跑 `--selftest` 和 `--uitest`，看 `%LocalAppData%\EntryLens\logs\app-*.log` 与 `uitest-*.png` 是否都正常。
+2. 跑 `--selftest` 和 `--uitest`，看 `data\logs\app-*.log` 与 `data\uitest\uitest-*.png` 是否都正常。
 3. 读 [取词框架](EntryLens-取词框架.md)；项目书 §12 只到 0.9.3，之后看 CHANGELOG。
 4. 看 `git log --oneline -8` 和 CHANGELOG 顶部，理解最近发了什么、还有哪些没推。
 5. 确认 `publish\config.json` 里 Key 是否有效（或在设置里填自己的），否则 AI 查询会失败。

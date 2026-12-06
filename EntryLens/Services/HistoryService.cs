@@ -61,7 +61,7 @@ public sealed record HistoryEntry(
 }
 
 /// <summary>
-/// 查询历史（SQLite）。库文件在 %LocalAppData%\EntryLens\history.db。
+/// 查询历史（SQLite）。库文件在 <see cref="AppPaths.HistoryFile"/>（默认程序目录\data\history.db）。
 ///
 /// 写入在后台线程串行执行 —— 历史只是"顺带记一笔"，绝不能拖慢取词主链路。
 /// 容量策略：保留最近 <see cref="MaxEntries"/> 条，超出自动裁剪最旧的。
@@ -76,12 +76,8 @@ public sealed class HistoryService
 
     public HistoryService()
     {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "EntryLens");
-
-        System.IO.Directory.CreateDirectory(dir);
-        _dbPath = Path.Combine(dir, "history.db");
+        System.IO.Directory.CreateDirectory(AppPaths.Root);
+        _dbPath = AppPaths.HistoryFile;
 
         EnsureSchema();
     }
