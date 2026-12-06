@@ -12,6 +12,7 @@ if "%1"=="build" goto :build
 if "%1"=="publish" goto :publish
 if "%1"=="pack" goto :pack
 if "%1"=="zip" goto :zip
+if "%1"=="wizard" goto :wizard
 
 REM 默认：直接运行已编译产物
 dotnet EntryLens\bin\Debug\net8.0-windows10.0.19041.0\EntryLens.dll
@@ -77,6 +78,33 @@ powershell -NoProfile -Command "$h=(Get-FileHash -Algorithm SHA256 '%ZIP%').Hash
 for %%f in ("%ZIP%") do echo.
 for %%f in ("%ZIP%") do echo 完成：%%~ff  %%~zf 字节
 type "dist\SHA256SUMS.txt"
+goto :eof
+
+REM ======================================================================
+REM 自定义安装向导：把官方安装包内嵌进一个小 exe，让用户能选安装目录。
+REM 依赖 releases\EntryLens-win-Setup.exe（先跑 dev.bat pack）。
+REM 成品：dist\EntryLens-Setup.exe
+REM ======================================================================
+:wizard
+if not exist "releases\EntryLens-win-Setup.exe" (
+  echo [x] 没有 releases\EntryLens-win-Setup.exe，先跑 dev.bat pack
+  goto :eof
+)
+
+echo.
+echo === 内嵌官方安装包 ===
+if not exist "EntryLens.Setup\embed" mkdir "EntryLens.Setup\embed"
+copy /y "releases\EntryLens-win-Setup.exe" "EntryLens.Setup\embed\EntryLens-win-Setup.exe" >nul || goto :pack_fail
+
+echo === 编译向导 ===
+dotnet build "EntryLens.Setup\EntryLens.Setup.csproj" -c Release || goto :pack_fail
+
+if not exist dist mkdir dist
+copy /y "EntryLens.Setup\bin\Release\net48\EntryLens-Setup.exe" "dist\EntryLens-Setup.exe" >nul || goto :pack_fail
+
+echo.
+echo 完成：dist\EntryLens-Setup.exe
+for %%f in ("dist\EntryLens-Setup.exe") do echo   %%~zf 字节
 goto :eof
 
 :pack_fail

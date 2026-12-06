@@ -42,11 +42,14 @@
 
 ## 快速开始
 
-1. 运行 `EntryLens-win-Setup.exe`：装到 `%LocalAppData%\EntryLens`，不需要管理员权限，桌面和开始菜单会出现快捷方式
+1. 运行 `EntryLens-Setup.exe`：界面里可以改安装位置，默认 `%LocalAppData%\EntryLens`。不改就是一路点「安装」。不需要管理员权限，桌面和开始菜单会出现快捷方式
+   - `EntryLens-win-Setup.exe` 是官方一键安装包，不给选目录，直接装到默认位置。两个装出来的东西完全一样，只是前者多一层选择
 2. 首次启动会停在「模型」页：到 [platform.deepseek.com](https://platform.deepseek.com/api_keys) 创建 Key，粘进输入框，点「测试」确认可用（也可以改用环境变量 `DEEPSEEK_API_KEY`）
 3. 任意程序里选中文字 → 按快捷键（默认 `F8`，可在「热键」页改）；没选中文字时会进入截图框选
 4. 想用鼠标触发：在「热键」页勾选中键 / 侧键，注意勾上后这些键原有的滚动、前进后退会失效（界面里有说明）
 5. 以后有新版本：「常规 → 关于 → 检查更新」，下载完自动重启；也可以不理会
+
+> 装到哪都不能选 `C:\Program Files`、`C:\Windows` 这类系统文件夹——那些位置要管理员权限，而这里装的是按用户装的程序。想装到 D 盘就填 `D:\Apps\EntryLens`，父文件夹不存在会自动建。
 
 > 便携版：解压 `-Portable.zip`，保持 `EntryLens.exe`、`wco_data/`、`models/` 同级后双击。数据在 `data\`，没有更新入口。
 
@@ -70,11 +73,18 @@
 「常规」页打开开关 → 写一行注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\EntryLens`。安装版卸载时会自动删掉这一行；便携版要自己先关掉开关再删文件夹。
 
 **怎么升级**
-安装版：设置页「常规 → 关于 → 检查更新」，有新版显示版本号，点一下下载（多数情况下只下几 MB 的增量）并重启。密钥、历史、设置都在更新范围之外，不会被动。
+安装版：设置页「常规 → 关于 → 检查更新」，有新版显示版本号，点一下下载（多数情况下只下几 MB 的增量）并重启。密钥、历史、设置都在更新范围之外，不会被动。装到自定义目录的也一样，更新只替换那个目录里的程序。
 便携版：重新下载解压，把旧的 `config.json` 与 `data/` 挪过去。
+
+**安装位置能改吗**
+能。用 `EntryLens-Setup.exe` 装，界面上直接改；重装时它会默认填上次装的位置。
+已经装好的想换地方：先用「设置 → 应用」卸掉，再装到新位置——`%AppData%\EntryLens` 里的 Key 和历史在卸载时会被删，所以换位置前先复制一份出来，装完再放回去。
+`C:\Program Files`、`C:\Windows` 这类系统文件夹选不了：那是按机器的目录，要管理员权限，而这里是按用户安装。
 
 **更新一直卡在「正在下载 0%」**
 国内网络拉 GitHub 的附件可能完全下不动（实测 150MB 的包 25 秒 0 字节，同页 253B 的小文件却正常）。这时点按钮变成的「打开下载页」手动下安装包覆盖安装即可，`config.json` 与 `data\` 不在安装目录里，覆盖安装删不到。
+
+> 装到自定义目录的注意：手动跑 `EntryLens-win-Setup.exe` 永远装到默认位置，不管你上次装在哪。用了自定义目录的，要么用 `EntryLens-Setup.exe` 覆盖装（它会默认填上次的位置），要么先卸掉再装，否则机器上会留两份。
 更新源也可以自己换：设环境变量 `ENTRYLENS_UPDATE_SOURCE=<目录或 http 地址>`，指向一个放了 `releases.win.json` 与 `*.nupkg` 的静态目录。
 
 > 1.1.2 及更早的安装版，配置和数据还在安装目录里。这些版本请用「检查更新」升级，**别手动下安装包覆盖装**——安装包会先清空安装目录，程序来不及搬家。1.1.3 起没这个问题。
@@ -95,8 +105,9 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 想用微信 OCR 时，把官方发布包里的 `wco_data/` 放到 exe 旁即可。`libs/WeChatOcr.dll` 保留在仓库里以便编译。
 `EntryLens/models/zh/` 是 RapidOCR 中文模型（PaddleOCR，Apache-2.0）。
 
-本机开发用 `dev.bat`：`dev.bat build` / `dev.bat run` / `dev.bat publish` / `dev.bat pack`。
-`pack` 按白名单组装 `dist\EntryLens-<版本>-win64\`（exe + wco_data + models + 空 Key 配置 + 文档）并生成 zip 与 SHA256。
+本机开发用 `dev.bat`：`dev.bat build` / `run` / `publish` / `pack` / `wizard`。
+- `pack` 用 Velopack 打安装包到 `releases\`（`EntryLens-win-Setup.exe` + `nupkg` + 更新清单）
+- `wizard` 把上面那个安装包内嵌进 `EntryLens.Setup\`（.NET Framework 4.8 的小程序，不带运行时），产出 `dist\EntryLens-Setup.exe`。要先 `pack` 再过一遍，否则内嵌的是旧版本
 
 ## 目录结构
 
@@ -111,9 +122,10 @@ EntryLens/             WPF 工程（net8.0-windows10.0.19041.0）
     Markdown/          Typora 主题解析与 FlowDocument 样式
     Ocr/               ITextRecognizer + 微信/RapidOCR 实现
   models/zh/           RapidOCR 中文模型
+EntryLens.Setup/       安装向导（net48，只做选目录 + 拉起官方安装包）
 assets/wco_data/       微信 OCR 运行时（不进仓库，仅发布包）
 docs/                  交接文档、项目书、取词框架、路线图、预览图
-dev.bat                build / run / publish / pack 脚本
+dev.bat                build / run / publish / pack / wizard 脚本
 ```
 
 > 源码仓库不提交 exe（94MB 单文件构建产物）——发布包走 GitHub Releases。
@@ -131,20 +143,20 @@ dev.bat                build / run / publish / pack 脚本
 
 ## 数据放在哪
 
-**安装版**——程序装在 `%LocalAppData%\EntryLens\`，配置和数据放在 `%AppData%\EntryLens\`。两者分开是有原因的：安装包覆盖安装时会清空整个安装目录（实测连 `config.json` 一起删），放外面才不会重装一次丢一次 Key。
+**安装版**——程序装在安装时选的位置（默认 `%LocalAppData%\EntryLens`），配置和数据固定放 `%AppData%\EntryLens`。两者分开是有原因的：安装包覆盖安装时会清空整个安装目录（实测连 `config.json` 一起删），放外面才不会重装一次丢一次 Key。
 
 ```
-%LocalAppData%\EntryLens\        程序（覆盖安装会整个清空）
+<安装位置>                       程序（默认 %LocalAppData%\EntryLens，覆盖安装会整个清空）
 ├─ EntryLens.exe                 启动器（快捷方式指它，更新后路径不变）
 ├─ Update.exe                    安装/更新/卸载
 └─ current\                      程序本体，每次更新整目录替换
 
-%AppData%\EntryLens\             配置与数据（重装、更新都不碰）
+%AppData%\EntryLens\             配置与数据（重装、更新、换安装位置都不碰）
 ├─ config.json                   设置（含 Key，明文）
 └─ data\                         运行数据：history.db、dict\、logs\、uitest\、stats\
 ```
 
-卸载走「设置 → 应用 → EntryLens → 卸载」，会连 `%AppData%\EntryLens` 一起删掉——想留历史就先复制出来。
+卸载走「设置 → 应用 → EntryLens → 卸载」，会把程序目录和 `%AppData%\EntryLens` 一起删掉——想留历史就先复制出来。
 
 **便携版**——数据都在解压出来的文件夹里，删掉文件夹就等于卸载：
 

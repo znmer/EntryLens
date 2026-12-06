@@ -14,6 +14,10 @@ dist/
 releases/
 packstage/
 
+# ===== 安装向导内嵌的官方安装包（约 150MB，由 dev.bat wizard 复制进来） =====
+EntryLens.Setup/embed/
+pkgsetup/
+
 # ===== 不可再分发的第三方运行时数据（约 60MB，需要自行放置） =====
 # 微信 OCR 的 WeChatOCR.exe / mmmojo / 模型来自腾讯客户端，只在本机使用，不进仓库。
 assets/wco_data/

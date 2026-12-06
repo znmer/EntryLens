@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>EntryLens-Setup</AssemblyName>
+    <RootNamespace>EntryLens.SetupWizard</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\EntryLens\Assets\app.ico</ApplicationIcon>
+    <AssemblyTitle>EntryLens 安装</AssemblyTitle>
+    <Product>EntryLens</Product>
+    <Company>ZNmer</Company>
+    <Version>1.0.0</Version>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 官方安装包，构建前由 dev.bat 复制到 embed\ -->
+    <EmbeddedResource Include="embed\EntryLens-win-Setup.exe" LogicalName="EntryLens-win-Setup.exe" />
+    <EmbeddedResource Include="..\EntryLens\Assets\app.ico" LogicalName="EntryLens.Setup.app.ico" />
+  </ItemGroup>
+
+</Project>

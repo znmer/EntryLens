@@ -7,6 +7,7 @@
 - 安装版的 `config.json` 与 `data\` 从安装目录移到 `%AppData%\EntryLens`。原因：Velopack 的 `Setup.exe` 覆盖安装时会**清理安装根目录**，实测把这两个一起删了——自动更新（`Update.exe`）不会，但手动重装会踩
 - 卸载钩子顺手删掉 `%AppData%\EntryLens`，「卸载等于清干净」仍然成立
 - 1.1.2 及更早放在安装目录里的配置与数据会自动搬到新位置，不用手动整理
+- 新增 `EntryLens-Setup.exe`：安装时可以选装到哪，不再只能待在 `%LocalAppData%`。底层还是同一个安装包（Velopack），自动更新和卸载的方式不变；重装时默认填上次装的位置
 
 ## 1.1.2 (2026-12-06)
 
