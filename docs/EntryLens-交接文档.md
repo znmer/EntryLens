@@ -73,6 +73,10 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 
 ```
 EntryLens.sln
+EntryLens.Setup/            安装向导（net48，不带运行时，产物约 158MB≈官方安装包）
+  Program.cs                入口；--shot / --auto 两个自查开关
+  MainForm.cs               选目录 → 释放内嵌 Setup.exe → --installto 静默拉起
+  embed/                    内嵌的官方 EntryLens-win-Setup.exe（dev.bat wizard 复制，不进仓库）
 EntryLens/
   App.xaml(.cs)              DI 装配、单实例、启动流程、弹窗预热、--selftest / --uitest / --perftest
                              App.xaml 里放全站排版资源（PageTitle / SettingsCard / NavItemStyle）
@@ -221,11 +225,16 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - `EntryLens-win-Portable.zip`（便携包）
    - `EntryLens-<版本>-full.nupkg` + `releases.win.json` + `assets.win.json`（自动更新靠这几个，**必须一起上传**）
    - 目录里留着上一版 nupkg 时，`vpk` 会自动生成 `-delta.nupkg`（实测 1.1.0→1.1.1 只 409KB）。重打同一个版本号会报错，先删 `releases\` 或升版本。
-4. 本地 `git commit`；上传 Release：
+4. 想给安装加「选目录」这一步：`dev.bat wizard`。它把 `releases\EntryLens-win-Setup.exe` 拷进 `EntryLens.Setup\embed\`，编译 net48 向导，产出 `dist\EntryLens-Setup.exe`（约 158MB，和官方安装包差不多大，因为内嵌了同一个包）。
+   - **顺序不能反**：先 `pack` 再 `wizard`，否则内嵌的是上一版安装包，用户装出来还是旧版本。
+   - 自查：`dist\EntryLens-Setup.exe --shot <png>` 拍界面；`--auto "<目录>" "<结果文件>"` 不点界面直接装一遍，结果文件里写「成功：<目录>」或失败原因。
+   - **官方 `Setup.exe` 不接受自定义目录**（它永远装 `%LocalAppData%\EntryLens`）；只有 `--installto` 参数能改。向导干的就是把这个参数包成界面，同时读卸载项的 `InstallLocation` 作为默认值——否则用户重装一次就在机器上留两份。
+5. 本地 `git commit`；上传 Release：
    - `git push`（`github.com:443` 时好时坏，不行走 Git Data API）。
    - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。
    - **只传 zip 不传 nupkg，自动更新就查不到。** 客户端靠 `releases.win.json` 找包。
-5. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
+   - 更省事的替代：`gh release create vX.Y.Z --notes-file dist\RELEASE-X.Y.Z.md <6 个资产>`，然后 `gh release upload vX.Y.Z dist\EntryLens-Setup.exe`。`vpk upload github` 的退出码和实际结果会不一致（显示 failed 但 Release 成功），事后用 `gh release view --json assets` 核对。
+6. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
 
 ### 更新链路怎么自测（不发 Release）
 
