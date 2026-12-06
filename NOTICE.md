@@ -21,6 +21,7 @@ EntryLens 使用以下第三方组件 / 资源。各组件版权归其作者所�
 | MdXaml | 1.27.0 | Markdown → FlowDocument 渲染 | MIT |
 | AvalonEdit（MdXaml 依赖） | — | 代码块编辑器 | MIT |
 | RapidOcrNet | 4.2.0 | PaddleOCR ONNX 本地推理 | Apache-2.0 |
+| Velopack | 1.2.161 | 安装包与自动更新（`Update.exe` 随安装版分发） | MIT |
 | Google.Protobuf | 3.29.3 | 微信 OCR 托管壳依赖 | BSD-3-Clause |
 | Newtonsoft.Json | 13.0.3 | 微信 OCR 托管壳依赖 | MIT |
 
