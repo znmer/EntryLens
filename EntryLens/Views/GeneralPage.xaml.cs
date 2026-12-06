@@ -24,6 +24,9 @@ public partial class GeneralPage : UserControl
     /// <summary>自动检查只做一次。</summary>
     private bool _autoChecked;
 
+    /// <summary>下载失败过：按钮转为「打开下载页」，给一条手动出路（国内下不动 GitHub 时用得上）。</summary>
+    private bool _downloadFailed;
+
     /// <summary>初始化控件时抑制事件，避免把默认值写回配置。</summary>
     private bool _loading;
 
@@ -72,6 +75,12 @@ public partial class GeneralPage : UserControl
 
     private async void UpdateBtn_Click(object sender, RoutedEventArgs e)
     {
+        if (_downloadFailed)
+        {
+            OpenDownloadPage();
+            return;
+        }
+
         if (_pendingUpdate is null)
         {
             await CheckAsync(silent: false);
@@ -89,6 +98,8 @@ public partial class GeneralPage : UserControl
         UpdateButton.IsEnabled = false;
         if (!silent)
             SetStatus("正在检查…");
+
+        _downloadFailed = false;
 
         try
         {
@@ -138,9 +149,27 @@ public partial class GeneralPage : UserControl
         catch (Exception ex)
         {
             Log.Warning(ex, "下载更新失败");
-            UpdateButton.Content = "重试下载";
+
+            // 最常见的失败原因是国内下不动 GitHub 的附件；给一条手动出路，别只留一句「稍后再试」
+            _downloadFailed = true;
+            UpdateButton.Content = "打开下载页";
             UpdateButton.IsEnabled = true;
-            SetStatus("下载失败，请稍后再试");
+            SetStatus("下载失败，请到下载页手动安装");
+        }
+    }
+
+    private void OpenDownloadPage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/znmer/EntryLens/releases/latest")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowHint($"打开失败：{ex.Message}");
         }
     }
 
