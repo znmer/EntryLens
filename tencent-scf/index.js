@@ -66,13 +66,19 @@ async function handle(req, res) {
     // /diag 连打两次对比 boot 值：一样就是同一个实例（说明不慢在冷启动），
     // 不一样就是每次请求都在起新容器 —— 那才叫冷启动慢。
     if ((req.url || '').split('?')[0] === '/diag') {
+      // 带上额度：改完限额不用真发 40 次请求，看一眼就够
+      const dev = String(req.headers['x-el-device'] || '').slice(0, 64);
+      const c = rollDay();
       return json(res, 200, {
         boot: BOOT_AT.toISOString(),
         uptime: Math.round(process.uptime()),
         node: process.version,
         model: realModel(),
         day: beijingDay(),
-        total: rollDay().total,
+        total: c.total,
+        totalLimit: num(process.env.DAILY_TOTAL, DEFAULT_TOTAL),
+        deviceLimit: num(process.env.DAILY_DEVICE, DEFAULT_DEVICE),
+        deviceUsed: dev ? c.devices.get(dev) || 0 : null,
       });
     }
     return json(res, 200, { ok: true, enabled: enabled() });
