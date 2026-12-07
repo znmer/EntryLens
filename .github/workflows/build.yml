@@ -1,0 +1,36 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    # WPF 只能在 Windows runner 上编；ubuntu 连 UseWPF 那一行都过不去
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 还原依赖
+        run: dotnet restore EntryLens.sln
+
+      # 微信 OCR 的 wco_data 与中文模型不入库（体积 + 再分发限制），
+      # CI 上这两处通配符匹配为空，不影响编译；缺的是运行时资源。
+      - name: 编译（Release）
+        run: dotnet build EntryLens.sln -c Release --no-restore
+
+      - name: 单元测试
+        run: dotnet test EntryLens.Tests/EntryLens.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
