@@ -4,7 +4,7 @@
 > 选中任意文字按快捷键，鼠标旁弹出 AI 解释；没选中时自动进入截图 OCR 查询。
 
 **[下载安装包](https://github.com/znmer/EntryLens/releases/latest)** · 双击安装，自动更新，不需要安装 .NET
-> 不想安装也可以用同页的 `-Portable.zip`：解压即用，不写注册表，但不会自动更新。
+> 不想安装也可以用同页的 `-win64.zip` 绿色包：解压即用，不写注册表，但不会自动更新。
 
 ![主界面](docs/images/main-window.png)
 
@@ -52,7 +52,7 @@
 
 > 装到哪都不能选 `C:\Program Files`、`C:\Windows` 这类系统文件夹——那些位置要管理员权限，而这里装的是按用户装的程序。想装到 D 盘就填 `D:\Apps\EntryLens`，父文件夹不存在会自动建。
 
-> 便携版：解压 `-Portable.zip`，保持 `EntryLens.exe`、`wco_data/`、`models/` 同级后双击。数据在 `data\`，没有更新入口。
+> 便携版：解压 `-win64.zip`，保持 `EntryLens.exe`、`wco_data/`、`models/` 同级后双击。数据在 `data\`，没有更新入口。
 
 > 发布包自带 `wco_data/`（`WeChatOCR.exe` + 模型，约 61MB），截图识别默认用它，完全离线。
 > 这部分是从微信客户端提取的第三方二进制，**不适用本项目的 MIT 许可**，分发与版本兼容性风险见 [NOTICE.md](NOTICE.md)。
