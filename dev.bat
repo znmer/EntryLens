@@ -113,7 +113,7 @@ copy /y "EntryLens.Setup\bin\Release\net48\EntryLens-Setup.exe" "dist\EntryLens-
 echo.
 echo 完成：dist\EntryLens-Setup.exe
 for %%f in ("dist\EntryLens-Setup.exe") do echo   %%~zf 字节
-goto :eof
+exit /b 0
 
 :pack_fail
 echo [x] 打包中断，检查上面的报错
@@ -171,9 +171,14 @@ vpk pack --packId EntryLens --packVersion %VER% --packDir packstage --mainExe En
 echo.
 echo 完成，产物在 releases\：
 dir /b releases
-for %%f in ("releases\EntryLens-%VER%-Setup.exe") do echo 安装包：%%~ff  %%~zf 字节
-goto :eof
+if exist "releases\EntryLens-win-Setup.exe" (
+  for %%f in ("releases\EntryLens-win-Setup.exe") do echo 安装包（官方一键包）：%%~ff  %%~zf 字节
+)
+if exist "releases\EntryLens-%VER%-Setup.exe" (
+  for %%f in ("releases\EntryLens-%VER%-Setup.exe") do echo 安装包（带版本号）：%%~ff  %%~zf 字节
+)
+exit /b 0
 
 :pack_fail
 echo [x] 打包失败，看上面的错误
-goto :eof
+exit /b 1
