@@ -100,6 +100,24 @@ public class ProviderCatalogTests
     }
 
     [Fact]
+    public void 标了免费的厂商必须有申请页()
+    {
+        // 引导卡里的链接点下去就是打开 KeyUrl：没有地址的厂商摆上去等于死链
+        var free = ProviderCatalog.All.Where(p => p.HasFreeTier).ToList();
+
+        Assert.NotEmpty(free);
+        Assert.All(free, p => Assert.False(
+            string.IsNullOrWhiteSpace(p.KeyUrl), $"{p.Id} 标了免费但没有申请页"));
+    }
+
+    [Fact]
+    public void 本机模型不算免费额度()
+    {
+        // Ollama 不用 Key，但它占显存、要自己装；摆进「先领免费额度」里会误导新人
+        Assert.False(ProviderCatalog.Find("ollama").HasFreeTier);
+    }
+
+    [Fact]
     public void 除了自定义之外每家都有接口地址和模型()
     {
         Assert.All(ProviderCatalog.All, p =>

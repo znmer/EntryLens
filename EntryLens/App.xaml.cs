@@ -906,8 +906,9 @@ public partial class App : Application
                     // 服务商切换：地址、模型、Key 三者要一起动，切回来 Key 不能丢
                     if (key == "model")
                     {
-                        await CheckProviderSwitchAsync();
+                        await CheckProviderSwitchAsync(main);
                         await Task.Delay(200);
+                        await CheckFreeTierUiAsync(main);
                     }
                 }
 
@@ -1393,12 +1394,69 @@ public partial class App : Application
     /// 切换一次服务商再切回来，验证「地址/模型跟着换、Key 各存各的」。
     /// 这三件事任何一件没联动，用户就会遇到「选了 Kimi 却打到 DeepSeek」这种怪事。
     /// </summary>
-    private async Task CheckProviderSwitchAsync()
+    /// <summary>
+    /// 自检：切到有免费档的服务商拍「免费」标，再强制摆出没 Key 的引导卡拍免费额度链接行。
+    /// 平时引导卡只在真的没 Key 时出现，不拍一张就等于这段排版没有回归图。
+    /// </summary>
+    private async Task CheckFreeTierUiAsync(MainWindow main)
     {
         try
         {
             var settings = _provider!.GetRequiredService<AppSettings>();
-            var page = _provider.GetRequiredService<Views.ModelPage>();
+            var page = main.PageHost.Content as Views.ModelPage
+                       ?? _provider.GetRequiredService<Views.ModelPage>();
+
+            if (page.FindName("ProviderBox") is not System.Windows.Controls.ComboBox box ||
+                page.FindName("FreeTierPanel") is not System.Windows.Controls.WrapPanel freePanel)
+            {
+                Log.Warning("UI 自检·免费额度：没找到服务商下拉或链接面板");
+                return;
+            }
+
+            var beforeProvider = settings.ProviderId;
+            var beforeEndpoint = settings.ApiEndpoint;
+            var beforeModel = settings.TextModel;
+
+            var zhipu = box.Items.Cast<ProviderPreset>().FirstOrDefault(p => p.Id == "zhipu");
+            if (zhipu is not null)
+            {
+                box.SelectedItem = zhipu;
+                await Task.Delay(250);
+                Log.Information("UI 自检·免费档：切到 {Name}，引导卡链接 {Count} 个",
+                    zhipu.Name, freePanel.Children.Count);
+            }
+
+            page.ToggleWelcomePreviewForTest(true);
+            await Task.Delay(300);
+            RenderWindowToPng(main, "uitest-page-model-welcome.png");
+            Log.Information("UI 自检·没 Key 的引导卡已渲染：uitest-page-model-welcome.png");
+            page.ToggleWelcomePreviewForTest(false);
+            await Task.Delay(150);
+
+            var back = box.Items.Cast<ProviderPreset>().FirstOrDefault(p => p.Id == beforeProvider);
+            if (back is not null)
+                box.SelectedItem = back;
+            await Task.Delay(150);
+
+            settings.ApiEndpoint = beforeEndpoint;
+            settings.TextModel = beforeModel;
+            settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "UI 自检·免费额度引导渲染失败");
+        }
+    }
+
+    private async Task CheckProviderSwitchAsync(MainWindow main)
+    {
+        try
+        {
+            var settings = _provider!.GetRequiredService<AppSettings>();
+            // 页面是 Transient，从容器再取一个拿到的是没上屏的新实例，
+            // 对它的下拉动手什么也验证不到 —— 必须用窗口里正在显示的那一个。
+            var page = main.PageHost.Content as Views.ModelPage
+                       ?? _provider.GetRequiredService<Views.ModelPage>();
 
             if (page.FindName("ProviderBox") is not System.Windows.Controls.ComboBox box)
             {

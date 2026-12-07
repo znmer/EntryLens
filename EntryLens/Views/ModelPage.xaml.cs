@@ -45,6 +45,7 @@ public partial class ModelPage : UserControl
         InitializeComponent();
 
         LoadProviders();
+        BuildFreeTierLinks();
         LoadInterface();
         LoadAnswer();
         LoadOcrEngines();
@@ -400,18 +401,93 @@ public partial class ModelPage : UserControl
         var provider = _settings.Provider;
         WelcomeHint.Text = provider.Id == ProviderCatalog.CustomId
             ? "在下面填好接口地址与 Key，点「测试」确认能用。"
-            : $"在 {provider.Name} 官网创建 Key，粘到下面，点「测试」确认。";
+            : "点下面的名字去注册，拿到 Key 粘到输入框，点「测试」确认。";
 
         // 没有申请页地址的（自定义）就不摆按钮：点了也无处可去，之前是退到 DeepSeek 的申请页，容易误导
         WelcomePortalBtn.Visibility = string.IsNullOrWhiteSpace(provider.KeyUrl)
             ? Visibility.Collapsed
             : Visibility.Visible;
+
+        FreeTierPanel.Visibility = FreeTierPanel.Children.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 没 Key 时摆在横幅里的「免费额度」直达链接：点名字就切到那家并打开申请页。
+    ///
+    /// 只放国内能直连的几家在前——大部分人的卡点是「不知道该去哪家」，
+    /// 而不是「必须零配置」，把注册这一步的搜寻成本省掉就够了。
+    /// </summary>
+    private void BuildFreeTierLinks()
+    {
+        FreeTierPanel.Children.Clear();
+
+        var free = ProviderCatalog.All
+            .Where(p => p.HasFreeTier && !p.IsLocal)
+            .OrderBy(p => DomesticIds.Contains(p.Id) ? 0 : 1)
+            .Take(4)
+            .ToList();
+
+        for (var i = 0; i < free.Count; i++)
+        {
+            var provider = free[i];
+
+            if (i > 0)
+            {
+                var dot = new TextBlock
+                {
+                    Text = "·",
+                    FontSize = 12,
+                    Margin = new Thickness(8, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                dot.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+                FreeTierPanel.Children.Add(dot);
+            }
+
+            var link = new TextBlock
+            {
+                Text = provider.Name,
+                FontSize = 12,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                TextDecorations = TextDecorations.Underline,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = provider.FreeTierNote,
+            };
+            link.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+            link.MouseLeftButtonUp += (_, _) => UseFreeTier(provider);
+            FreeTierPanel.Children.Add(link);
+        }
+    }
+
+    /// <summary>自检用：强制摆出「没 Key」的引导卡拍照，拍完收起。</summary>
+    internal void ToggleWelcomePreviewForTest(bool show)
+    {
+        WelcomeBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        FreeTierPanel.Visibility = show && FreeTierPanel.Children.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    /// <summary>切到这家（顺带把端点、默认模型换过去），再打开它的申请页。</summary>
+    private void UseFreeTier(ProviderPreset provider)
+    {
+        if (ProviderBox.ItemsSource is IEnumerable<ProviderPreset> items)
+        {
+            var match = items.FirstOrDefault(p => p.Id == provider.Id);
+            if (match is not null)
+                ProviderBox.SelectedItem = match;
+        }
+
+        OpenUrl(provider.KeyUrl);
     }
 
     private void OpenKeyPortal_Click(object sender, RoutedEventArgs e)
+        => OpenUrl(_settings.Provider.KeyUrl);
+
+    private void OpenUrl(string url)
     {
-        var provider = _settings.Provider;
-        var url = provider.KeyUrl;
         if (string.IsNullOrWhiteSpace(url))
             return;
 
@@ -421,7 +497,7 @@ public partial class ModelPage : UserControl
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "打开 Key 申请页失败");
+            Log.Warning(ex, "打开申请页失败");
             SetTestResult("没能打开浏览器，请手动访问服务商官网。", State.Warning);
         }
     }

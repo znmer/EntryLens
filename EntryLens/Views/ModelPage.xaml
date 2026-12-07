@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:controls="clr-namespace:EntryLens.Views.Controls">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
         <StackPanel>
 
@@ -13,23 +16,28 @@
                     CornerRadius="8" Padding="16,14" BorderThickness="1"
                     Background="{DynamicResource ControlFillColorSecondaryBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="填入 API Key 就能开始"
-                                   FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <TextBlock x:Name="WelcomeHint" Margin="0,6,20,0" TextWrapping="Wrap" FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="在服务商官网创建 Key，粘到下面的输入框，点「测试」确认。"/>
-                    </StackPanel>
-                    <ui:Button Grid.Column="1" x:Name="WelcomePortalBtn" Content="打开申请页"
-                               Height="32" MinWidth="104"
-                               VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
-                </Grid>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="没有 Key？先领免费额度"
+                                       FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                               Hint="这几家有免费档，注册就能拿 Key。额度与政策以各家申请页为准。"/>
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" x:Name="WelcomePortalBtn" Content="打开申请页"
+                                   Height="32" MinWidth="104"
+                                   VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="WelcomeHint" Margin="0,8,20,0" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="点下面的名字去注册，拿到 Key 粘到输入框，点「测试」确认。"/>
+                    <WrapPanel x:Name="FreeTierPanel" Margin="0,8,0,0"/>
+                </StackPanel>
             </Border>
 
             <!-- ===== 接口 ===== -->
@@ -45,8 +53,22 @@
                                    VerticalAlignment="Center"/>
                         <ComboBox Grid.Column="1" x:Name="ProviderBox" Width="240" Margin="16,0,0,0"
                                   VerticalAlignment="Center"
-                                  DisplayMemberPath="Name"
-                                  SelectionChanged="Provider_Changed"/>
+                                  SelectionChanged="Provider_Changed">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Name}"/>
+                                        <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="4"
+                                                VerticalAlignment="Center"
+                                                Background="{DynamicResource AccentFillColorSecondaryBrush}"
+                                                Visibility="{Binding HasFreeTier, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="免费" FontSize="11"
+                                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </Grid>
 
                     <Border Style="{StaticResource CardDivider}"/>

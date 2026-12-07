@@ -23,7 +23,10 @@ public sealed record ProviderPreset(
     bool DisableThinking,
     bool PreferMaxCompletionTokens,
     ModelPreset[] Models,
-    bool LocalNoKey = false)
+    bool LocalNoKey = false,
+    // 有免费档时写一句说明（「GLM Flash 免费」这种），空串表示得自己充钱。
+    // 界面上据此在服务商下拉里打「免费」标，并在没 Key 时优先推荐这几家。
+    string FreeTierNote = "")
 {
     /// <summary>聊天的完整地址。</summary>
     public string ChatEndpoint => BaseUrl.TrimEnd('/') + "/chat/completions";
@@ -36,6 +39,9 @@ public sealed record ProviderPreset(
     /// 查询链放宽到 300 秒超时——本地模型慢，60 秒会切在半句话上。
     /// </summary>
     public bool IsLocal => LocalNoKey;
+
+    /// <summary>有免费档：新用户不花钱就能把它跑起来。没 Key 时界面优先推荐这几家。</summary>
+    public bool HasFreeTier => !string.IsNullOrWhiteSpace(FreeTierNote);
 }
 
 /// <summary>
@@ -103,7 +109,8 @@ public static class ProviderCatalog
                 new ModelPreset("gemini-3.8-flash", "Gemini 3.8 Flash", "快、额度大方"),
                 new ModelPreset("gemini-3-flash", "Gemini 3 Flash"),
                 new ModelPreset("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite", "最便宜"),
-            }),
+            },
+            FreeTierNote: "有免费档"),
 
         new("xai", "xAI（Grok）",
             "https://api.x.ai/v1",
@@ -143,7 +150,8 @@ public static class ProviderCatalog
                 new ModelPreset("openai/gpt-oss-20b", "GPT-OSS 20B", "最快最便宜"),
                 new ModelPreset("qwen/qwen3.8-27b", "Qwen3.8 27B"),
                 new ModelPreset("llama-3.3-70b-versatile", "Llama 3.3 70B"),
-            }),
+            },
+            FreeTierNote: "有免费档"),
 
         new("openrouter", "OpenRouter（聚合）",
             "https://openrouter.ai/api/v1",
@@ -157,7 +165,8 @@ public static class ProviderCatalog
                 new ModelPreset("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
                 new ModelPreset("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro"),
                 new ModelPreset("x-ai/grok-4.7", "Grok 4.7"),
-            }),
+            },
+            FreeTierNote: "有 :free 模型"),
 
         // ===== 国内 =====
         new("deepseek", "DeepSeek（深度求索）",
@@ -196,7 +205,8 @@ public static class ProviderCatalog
                 new ModelPreset("glm-5.3", "GLM-5.3"),
                 new ModelPreset("glm-5.3-flash", "GLM-5.3 Flash", "快、便宜"),
                 new ModelPreset("glm-4.7-flash", "GLM-4.7 Flash", "免费额度"),
-            }),
+            },
+            FreeTierNote: "GLM-4.7 Flash 免费"),
 
         new("dashscope", "阿里（通义千问）",
             "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -255,7 +265,8 @@ public static class ProviderCatalog
                 new ModelPreset("hunyuan-t1-latest", "混元 T1", "会先推理"),
                 new ModelPreset("hunyuan-vision-latest", "混元 Vision"),
                 new ModelPreset("hunyuan-lite", "混元 Lite", "免费额度"),
-            }),
+            },
+            FreeTierNote: "混元 Lite 免费"),
 
         new("siliconflow", "硅基流动（SiliconFlow）",
             "https://api.siliconflow.cn/v1",
@@ -266,7 +277,8 @@ public static class ProviderCatalog
             {
                 new ModelPreset("deepseek-ai/DeepSeek-V4.1", "DeepSeek V4.1", "开源模型，按量计费"),
                 new ModelPreset("Qwen/Qwen3.8-27B", "Qwen3.8 27B"),
-            }),
+            },
+            FreeTierNote: "新用户赠额度"),
 
         // ===== 本地 =====
         // Ollama 的 OpenAI 兼容层在 /v1，模型名就是 `ollama list` 里那一列。
