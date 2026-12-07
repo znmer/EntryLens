@@ -104,8 +104,11 @@ public sealed class AppSettings
     /// <summary>
     /// 服务商标识（见 <see cref="ProviderCatalog"/>）。空或未知视为自定义。
     /// 存这个而不是只存地址，是因为「切厂商」要连带换模型、Key 申请入口与参数习惯。
+    ///
+    /// 默认给试用通道：装完按热键就能出答案，不用先去注册、领 Key、填地址。
+    /// 已有配置的升级用户不受影响（ProviderId 早已落盘）。
     /// </summary>
-    public string ProviderId { get; set; } = "deepseek";
+    public string ProviderId { get; set; } = "trial";
 
     /// <summary>
     /// 本机标识，试用通道拿它做单设备限流。首次运行生成，删掉配置就等于换了台机器。
@@ -113,8 +116,11 @@ public sealed class AppSettings
     /// </summary>
     public string DeviceId { get; set; } = "";
 
-    /// <summary>聊天补全端点（OpenAI 兼容）。切厂商时由界面写入，自定义时用户手填。</summary>
-    public string ApiEndpoint { get; set; } = "https://api.deepseek.com/chat/completions";
+    /// <summary>
+    /// 聊天补全端点（OpenAI 兼容）。切厂商时由界面写入，自定义时用户手填。
+    /// 默认值随 <see cref="ProviderId"/> 走，否则新装会拿着试用的厂商名去打 DeepSeek 的地址。
+    /// </summary>
+    public string ApiEndpoint { get; set; } = ProviderCatalog.Find("trial").ChatEndpoint;
 
     /// <summary>
     /// 按厂商分别保存的 Key（键是 <see cref="ProviderCatalog"/> 里的 Id）。
@@ -128,8 +134,8 @@ public sealed class AppSettings
     /// </summary>
     public string ApiKey { get; set; } = "";
 
-    /// <summary>文本模型（用于解释查询）。</summary>
-    public string TextModel { get; set; } = "deepseek-flash";
+    /// <summary>文本模型（用于解释查询）。试用通道的 el-lite 是服务端别名，不代表具体模型。</summary>
+    public string TextModel { get; set; } = "el-lite";
 
     /// <summary>单次回答的最大 token 数。</summary>
     public int MaxTokens { get; set; } = 400;

@@ -65,6 +65,21 @@ public class TrialChannelTests
     }
 
     [Fact]
+    public void 新装默认走试用通道()
+    {
+        // 装完按热键就该出答案：默认落在这条通道上，用户不用先注册领 Key
+        var settings = new AppSettings();
+
+        Assert.Equal("trial", settings.ProviderId);
+        Assert.True(settings.Provider.IsDemo);
+        Assert.True(settings.ReadyToQuery);
+
+        // 地址与模型必须跟着厂商走，否则会拿试用的厂商名去打别家的地址
+        Assert.Equal(settings.Provider.ChatEndpoint, settings.ApiEndpoint);
+        Assert.Equal(settings.Provider.Models[0].Id, settings.TextModel);
+    }
+
+    [Fact]
     public void 试用通道不需要填Key()
     {
         var settings = new AppSettings { ProviderId = "trial", ApiEndpoint = "" };
