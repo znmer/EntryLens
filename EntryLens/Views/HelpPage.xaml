@@ -24,7 +24,7 @@
                                        Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <TextBlock Grid.Column="1" Text="配置模型服务商与 API Key" Margin="0,0,0,16"
+                        <TextBlock Grid.Column="1" Text="配置模型服务商与 API Key"
                                    Style="{StaticResource SettingTitle}" VerticalAlignment="Center"/>
                     </Grid>
 
@@ -39,7 +39,7 @@
                                        Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <TextBlock Grid.Column="1" Text="在任意场景选中要查询的词条" Margin="0,0,0,16"
+                        <TextBlock Grid.Column="1" Text="在任意场景选中要查询的词条"
                                    Style="{StaticResource SettingTitle}" VerticalAlignment="Center"/>
                     </Grid>
 
@@ -54,7 +54,7 @@
                                        Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <TextBlock Grid.Column="1" Margin="0,0,0,16" VerticalAlignment="Center"
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center"
                                    Style="{StaticResource SettingTitle}" TextTrimming="CharacterEllipsis"><Run Text="按快捷键"/><Run Text="（没选中文字时会转为截图框选）" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/></TextBlock>
                     </Grid>
 

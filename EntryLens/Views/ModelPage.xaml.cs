@@ -56,8 +56,9 @@ public partial class ModelPage : UserControl
 
     private void LoadProviders()
     {
+        // 试用通道排最前：它是「什么都不想配」的人唯一的入口，藏在中段等于没有
         var providers = ProviderCatalog.All
-            .OrderBy(p => DomesticIds.Contains(p.Id) ? 0 : 1)
+            .OrderBy(p => p.IsDemo ? 0 : DomesticIds.Contains(p.Id) ? 1 : 2)
             .Append(ProviderCatalog.Custom)
             .ToList();
 
@@ -81,6 +82,15 @@ public partial class ModelPage : UserControl
         // 本机模型与试用通道都不要 Key：整块（标题 + 输入框 + 分隔线）一起收起来，
         // 留一个空行只会让人以为「还差一步没填」。
         KeySection.Visibility = provider.NeedsKey ? Visibility.Visible : Visibility.Collapsed;
+
+        // 试用通道的地址是我们自己的中转，给用户看只会多出一堆「这是什么」的疑问
+        var advancedVisibility = provider.IsDemo ? Visibility.Collapsed : Visibility.Visible;
+        AdvancedSection.Visibility = advancedVisibility;
+        AdvancedDivider.Visibility = advancedVisibility;
+
+        // 试用通道只有一个内置模型，没有列表可刷；也别让人把模型名改坏（改了就 400）
+        RefreshModelsBtn.Visibility = provider.IsDemo ? Visibility.Collapsed : Visibility.Visible;
+        ModelBox.IsEnabled = !provider.IsDemo;
 
         // 「申请入口」只在有申请页地址时给：自定义那家没有官网可去
         KeyPortalLink.Visibility = string.IsNullOrWhiteSpace(provider.KeyUrl)

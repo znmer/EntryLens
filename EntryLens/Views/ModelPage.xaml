@@ -51,13 +51,27 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="服务商" Style="{StaticResource SettingTitle}"
                                    VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="1" x:Name="ProviderBox" Width="240" Margin="16,0,0,0"
+                        <ComboBox Grid.Column="1" x:Name="ProviderBox" Width="290" Margin="16,0,0,0"
                                   VerticalAlignment="Center"
                                   SelectionChanged="Provider_Changed">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="{Binding Name}"/>
+                                        <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="4"
+                                                VerticalAlignment="Center"
+                                                Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                                                Visibility="{Binding IsDemo, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="限时免费" FontSize="11"
+                                                       Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
+                                        </Border>
+                                        <Border Margin="4,0,0,0" Padding="6,0" CornerRadius="4"
+                                                VerticalAlignment="Center"
+                                                Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}"
+                                                Visibility="{Binding IsDemo, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="无需配置" FontSize="11"
+                                                       Foreground="{DynamicResource SystemFillColorSuccessBrush}"/>
+                                        </Border>
                                         <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="4"
                                                 VerticalAlignment="Center"
                                                 Background="{DynamicResource AccentFillColorSecondaryBrush}"
@@ -134,10 +148,11 @@
                                    Margin="16,0,0,0" VerticalAlignment="Center" Click="TestBtn_Click"/>
                     </Grid>
 
-                    <Border Style="{StaticResource CardDivider}"/>
+                    <Border x:Name="AdvancedDivider" Style="{StaticResource CardDivider}"/>
 
-                    <!-- 接口地址收在这里：默认只看得到「服务商 + 模型」，改地址是少数人的需求 -->
-                    <StackPanel Margin="16,10,16,14">
+                    <!-- 接口地址收在这里：默认只看得到「服务商 + 模型」，改地址是少数人的需求。
+                         试用通道下整块隐藏：地址指向我们自己的中转，露出来只是给人添疑问。 -->
+                    <StackPanel x:Name="AdvancedSection" Margin="16,10,16,14">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <controls:HintMark Margin="0,0,8,0"
                                                Hint="一般不用动。填中转地址或自建网关时才改。"/>

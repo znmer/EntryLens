@@ -43,6 +43,28 @@ public class TrialChannelTests
     }
 
     [Fact]
+    public async Task 试用通道的连通性测试不该报没填Key()
+    {
+        if (!Live) return;
+
+        var preset = ProviderCatalog.Find("trial");
+        var settings = new AppSettings
+        {
+            ProviderId = preset.Id,
+            ApiEndpoint = preset.ChatEndpoint,
+            TextModel = preset.Models[0].Id,
+            DeviceId = "test-runner",
+        };
+
+        // 设置页的「测试」按钮走的就是这一条：以前它按「必须有 Key」判断，
+        // 在这里必然返回「还没有填写 API Key」
+        var (ok, message) = await new ChatQueryService(settings).TestConnectionAsync();
+
+        Assert.True(ok, message);
+        Assert.DoesNotContain("API Key", message);
+    }
+
+    [Fact]
     public void 试用通道不需要填Key()
     {
         var settings = new AppSettings { ProviderId = "trial", ApiEndpoint = "" };

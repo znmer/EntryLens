@@ -248,7 +248,11 @@ public sealed class ChatQueryService : IQueryService
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(key) && !_settings.Provider.IsLocal)
+            // 试用通道没有 Key，也没有模型清单接口，常规流程走到这里只会报「还没填 Key」
+            if (_settings.Provider.IsDemo)
+                return await ProbeDemoAsync(endpoint, ct);
+
+            if (string.IsNullOrWhiteSpace(key) && _settings.Provider.NeedsKey)
                 return (false, "还没有填写 API Key。");
 
             if (!Uri.TryCreate(endpoint, UriKind.Absolute, out _))
@@ -333,6 +337,42 @@ public sealed class ChatQueryService : IQueryService
         {
             Log.Warning(ex, "连通性测试失败");
             return (false, $"请求失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 试用通道的连通性自检。它没有 Key、也没有模型清单可查，唯一有意义的结论是
+    /// 「额度还在、上游通不通」，所以真发一条 8 token 的提问——代价小到可以忽略。
+    /// </summary>
+    private async Task<(bool Ok, string Message)> ProbeDemoAsync(string endpoint, CancellationToken ct)
+    {
+        try
+        {
+            using var probe = await PostAsync(
+                endpoint, string.Empty, _settings.TextModel,
+                new[] { ChatTurn.System("You are a connectivity probe."), ChatTurn.User("ping, reply with OK.") },
+                stream: false, maxTokens: 8, ct);
+
+            if (probe.IsSuccessStatusCode)
+            {
+                Log.Information("试用通道自检通过：{Endpoint}", endpoint);
+                return (true, "试用通道正常，直接划词就能查。");
+            }
+
+            var status = (int)probe.StatusCode;
+            var body = await probe.Content.ReadAsStringAsync(ct);
+            Log.Warning("试用通道自检失败：{Status} {Body}", status, Truncate(body, 200));
+
+            return status switch
+            {
+                402 or 429 => (false, "试用额度用完了。在上面换个服务商，填自己的 Key 继续用。"),
+                _ => (false, $"试用通道暂时不可用（{status}），稍后再试。"),
+            };
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "试用通道自检异常");
+            return (false, "连不上试用通道，检查一下网络。");
         }
     }
 

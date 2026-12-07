@@ -7,6 +7,7 @@
 
 # ===== 发布 / 分发包（含 config.json，里面有 API Key，绝不能提交） =====
 publish/
+publish-trial/
 dist/
 *.zip
 
