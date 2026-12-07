@@ -263,8 +263,37 @@ public sealed class ChatQueryService : IQueryService
                 using var response = await Http.SendAsync(request, ct);
                 if (response.IsSuccessStatusCode)
                 {
-                    Log.Information("连通性测试通过：{Url}", modelsUrl);
-                    return (true, "连接正常，Key 有效。");
+                    var listText = await response.Content.ReadAsStringAsync(ct);
+                    var ids = ParseModelIds(listText);
+                    var current = _settings.TextModel;
+
+                    // Key 是对的，但「当前模型在不在这家的清单里」是另一件事。
+                    // 硅基流动这类要写全前缀（deepseek-ai/DeepSeek-V4-Flash），少写一段时
+                    // /models 照样 200，真正提问才报「Model does not exist」——测试必须一起看。
+                    if (ids.Count == 0 || string.IsNullOrWhiteSpace(current) ||
+                        ids.Any(id => string.Equals(id, current, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        Log.Information("连通性测试通过：{Url} 模型={Model}", modelsUrl, current);
+                        return (true, "连接正常，Key 有效。");
+                    }
+
+                    // 不在清单里：有的厂商只列子集，别急着判死刑，发一条极短提问确认
+                    using var check = await PostAsync(
+                        endpoint, key, current,
+                        new[] { ChatTurn.User("ping") },
+                        stream: false, maxTokens: 1, ct);
+
+                    if (check.IsSuccessStatusCode)
+                        return (true, "连接正常，Key 有效。");
+
+                    var checkText = await check.Content.ReadAsStringAsync(ct);
+                    Log.Warning("连通性测试：模型 {Model} 不在清单里，提问探测也失败：{Body}",
+                        current, Truncate(checkText, 200));
+
+                    var sample = string.Join("、", ids.Take(3));
+                    return (false,
+                        $"模型名对不上：{current} 不在这家的可用列表里。" +
+                        $"要写全前缀，比如 {sample}。");
                 }
 
                 if ((int)response.StatusCode is 401 or 403)

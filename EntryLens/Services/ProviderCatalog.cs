@@ -275,8 +275,13 @@ public static class ProviderCatalog
             "sk- 开头", SupportsModelList: true, DisableThinking: false, PreferMaxCompletionTokens: false,
             new[]
             {
-                new ModelPreset("deepseek-ai/DeepSeek-V4.1", "DeepSeek V4.1", "开源模型，按量计费"),
-                new ModelPreset("Qwen/Qwen3.8-27B", "Qwen3.8 27B"),
+                // 这家的模型名必须带厂商前缀：少写一段时 /models 照样 200，
+                // 真正提问才回「Model does not exist」，所以预设一律写全。
+                new ModelPreset("deepseek-ai/DeepSeek-V4-Flash", "DeepSeek V4 Flash", "默认，快且便宜"),
+                new ModelPreset("deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek V4.1 Flash"),
+                new ModelPreset("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro", "更强，慢一点"),
+                new ModelPreset("zai-org/GLM-5.3-Flash", "GLM-5.3 Flash", "快、便宜"),
+                new ModelPreset("Qwen/Qwen3.8-27B", "Qwen3.8 27B", "按量计费"),
             },
             FreeTierNote: "新用户赠额度"),
 
