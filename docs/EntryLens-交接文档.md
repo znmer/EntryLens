@@ -247,6 +247,8 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。
    - **只传 zip 不传 nupkg，自动更新就查不到。** 客户端靠 `releases.win.json` 找包。
    - 更省事的替代：`gh release create vX.Y.Z --notes-file dist\RELEASE-X.Y.Z.md <6 个资产>`，然后 `gh release upload vX.Y.Z dist\EntryLens-Setup.exe`。`vpk upload github` 的退出码和实际结果会不一致（显示 failed 但 Release 成功），事后用 `gh release view --json assets` 核对。
+   - **`releases\EntryLens-win-Setup.exe` 不要上传**。它是 Velopack 的官方静默安装器，只作为向导的 `embed\` 内嵌源（`vpk pack` 一定会生成，删不掉）。它不给选目录，一旦和 `EntryLens-Setup.exe` 并列挂在 Release 上，用户点错就直接装进 `%LocalAppData%`，以为是「安装位置没得选」。1.1.7 踩过一次，v1.1.7 的那个资产已删。
+   - 上传清单（除 `EntryLens-win-Setup.exe` 外全传）：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`、`EntryLens-win-Portable.zip`（vpk 的便携包，内容与绿色包重复，留着不影响）。
 6. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
 
 ### 更新链路怎么自测（不发 Release）
