@@ -15,7 +15,7 @@
 //   REAL_MODEL    真实模型，默认 deepseek-ai/DeepSeek-V4-Flash
 //   ENABLED       填 "false" 关闭通道；不填视为开启
 //   DAILY_TOTAL   全局每天最多调用次数，默认 200
-//   DAILY_DEVICE  单设备每天上限，默认 20
+//   DAILY_DEVICE  单设备每天上限，默认 40
 
 'use strict';
 
@@ -28,7 +28,7 @@ const UPSTREAM = 'https://api.siliconflow.cn/v1/chat/completions';
 // DeepSeek-V4-Flash 是推理模型，实测比这个慢三倍还多，所以默认不用它。
 const DEFAULT_MODEL = 'Qwen/Qwen3-30B-A3B-Instruct-2507';
 const DEFAULT_TOTAL = 200;
-const DEFAULT_DEVICE = 20;
+const DEFAULT_DEVICE = 40;
 const MAX_TOKENS_CAP = 800;
 const MAX_MESSAGES = 6;
 const MAX_CHARS = 3000;

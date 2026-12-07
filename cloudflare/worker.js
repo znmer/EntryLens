@@ -7,7 +7,7 @@
 //   SF_KEY        硅基流动的 Key（选 Secret，别选 Text）
 //   ENABLED       "true" 开 / "false" 关（关掉后客户端应引导用户自备 Key）
 //   DAILY_TOTAL   全局每天最多调用次数，默认 200
-//   DAILY_DEVICE  单设备每天上限，默认 20
+//   DAILY_DEVICE  单设备每天上限，默认 40
 //   REAL_MODEL    真实模型，默认 deepseek-ai/DeepSeek-V4-Flash
 // 再绑定一个 KV 命名空间，变量名 QUOTA（存每日计数）。
 
@@ -15,7 +15,7 @@ const ALIAS = 'el-lite';
 const UPSTREAM = 'https://api.siliconflow.cn/v1/chat/completions';
 
 const DEFAULT_TOTAL = 200;
-const DEFAULT_DEVICE = 20;
+const DEFAULT_DEVICE = 40;
 const DEFAULT_MODEL = 'deepseek-ai/DeepSeek-V4-Flash';
 const MAX_TOKENS_CAP = 800;
 const MAX_MESSAGES = 6;

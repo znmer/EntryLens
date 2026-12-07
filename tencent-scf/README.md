@@ -31,7 +31,7 @@
      | `REAL_MODEL` | `deepseek-ai/DeepSeek-V4-Flash` | 真实模型，可改 |
      | `ENABLED` | 留空 | 填 `false` 可一键关闭通道 |
      | `DAILY_TOTAL` | 留空 | 全局日限，默认 200 |
-     | `DAILY_DEVICE` | 留空 | 单设备日限，默认 20 |
+     | `DAILY_DEVICE` | 留空 | 单设备日限，默认 40 |
 
 5. **函数 URL**：函数管理 → 函数 URL → 启用。
    认证类型选 **免认证**（客户端不会带腾讯云的签名）。
