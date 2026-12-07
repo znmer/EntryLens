@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 直接发邮件
+    url: mailto:xzephyr@foxmail.com
+    about: 不想开 issue、或者要发诊断包/截图，邮件更快

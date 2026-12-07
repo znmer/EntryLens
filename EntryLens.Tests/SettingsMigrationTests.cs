@@ -35,7 +35,7 @@ public class SettingsMigrationTests
     public void V2_认不出的地址_落到自定义且Key留在原字段()
     {
         // 认不出来时绝不能默认成 deepseek——那会把别家的地址和 Key 一起悄悄改掉
-        var settings = V2("http://localhost:11434/v1/chat/completions");
+        var settings = V2("http://192.168.1.9:8080/v1/chat/completions");
 
         settings.NormalizeForRead();
 

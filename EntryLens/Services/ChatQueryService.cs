@@ -32,6 +32,8 @@ public sealed class ChatQueryService : IQueryService
     /// 共享 HttpClient：
     /// - SocketsHttpHandler 显式管理连接池，PooledConnectionLifetime 让 DNS 变更能生效
     /// - 单例复用避免端口耗尽（.NET 反模式：每次 new HttpClient）
+    /// - Timeout 设成无限：超时改由每次请求自己的 CancellationToken 控制，
+    ///   因为云端 60 秒够用、本机 14B 模型动辄两三分钟，写死一个值必然有一边难受。
     /// </summary>
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -45,7 +47,36 @@ public sealed class ChatQueryService : IQueryService
             ConnectTimeout = TimeSpan.FromSeconds(10),
         };
 
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    /// <summary>云端 60 秒、本地 300 秒：本地模型在 CPU 上跑长回答很常见。</summary>
+    private TimeSpan RequestTimeout => _settings.Provider.IsLocal
+        ? TimeSpan.FromSeconds(300)
+        : TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// 给这次请求挂一个「总时长」上限。取消来源有两个：用户重新触发（ct）和超时（CancelAfter），
+    /// 两者要分开判断——超时得说成「超时」，用户主动取消得静默。
+    /// </summary>
+    private CancellationTokenSource CreateTimeoutScope(CancellationToken ct)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(RequestTimeout);
+        return cts;
+    }
+
+    /// <summary>把「超时导致的取消」翻译成用户能看懂的话；用户主动取消则原样抛出。</summary>
+    private void ThrowIfTimedOut(CancellationToken userToken, OperationCanceledException ex)
+    {
+        if (userToken.IsCancellationRequested)
+            return;
+
+        throw new TimeoutException(
+            $"等了 {RequestTimeout.TotalSeconds:F0} 秒还没有完整响应，已中断。" +
+            (_settings.Provider.IsLocal
+                ? "本地模型可以换更小的模型，或在 Ollama 里先预热一次。"
+                : "回答太长时可以调小「回答最大长度」，或换个更快的模型。"), ex);
     }
 
     public ChatQueryService(AppSettings settings)
@@ -55,6 +86,10 @@ public sealed class ChatQueryService : IQueryService
 
     private string RequireKey()
     {
+        // 本地模型放行：Ollama 不看 Authorization，逼用户填个假 Key 只是添堵
+        if (_settings.Provider.IsLocal)
+            return "";
+
         var key = _settings.EffectiveApiKey;
         if (string.IsNullOrWhiteSpace(key))
         {
@@ -78,7 +113,9 @@ public sealed class ChatQueryService : IQueryService
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireKey());
+            var key = RequireKey();
+            if (!string.IsNullOrWhiteSpace(key))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             Log.Information("预建连完成：{Status}", (int)response.StatusCode);
@@ -89,22 +126,60 @@ public sealed class ChatQueryService : IQueryService
         }
     }
 
-    public async IAsyncEnumerable<string> QueryStreamAsync(
-        string text, [EnumeratorCancellation] CancellationToken ct = default)
+    public IAsyncEnumerable<string> QueryStreamAsync(string text, CancellationToken ct = default)
+        => StreamAsync(new[]
+        {
+            ChatTurn.System(BuildSystemPrompt()),
+            ChatTurn.User(BuildPrompt(text)),
+        }, ct);
+
+    /// <summary>
+    /// 同窗追问：带着当前弹窗里的问答继续问。
+    /// 与首次查询的区别只有两处——带上历史消息，系统提示多一条「接着上文答」。
+    /// </summary>
+    public IAsyncEnumerable<string> FollowUpStreamAsync(
+        IReadOnlyList<ChatTurn> conversation, string question, CancellationToken ct = default)
+    {
+        var messages = new List<ChatTurn>(conversation.Count + 2)
+        {
+            ChatTurn.System(BuildFollowUpSystemPrompt()),
+        };
+        messages.AddRange(conversation);
+        messages.Add(ChatTurn.User(question));
+
+        return StreamAsync(messages, ct);
+    }
+
+    private async IAsyncEnumerable<string> StreamAsync(
+        IReadOnlyList<ChatTurn> messages, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var endpoint = _settings.ApiEndpoint;
         var model = _settings.TextModel;
         var stream = _settings.StreamOutput;
 
-        Log.Information("提问：厂商={Provider} 模型={Model} 文本长度={Len} 预览={Preview}",
-            _settings.Provider.Name, model, text.Length, Preview(text));
+        Log.Information("提问：厂商={Provider} 模型={Model} 消息数={Turns} 末条长度={Len} 预览={Preview}",
+            _settings.Provider.Name, model, messages.Count,
+            messages[^1].Content.Length, Preview(messages[^1].Content));
 
-        using var response = await PostAsync(
-            endpoint, RequireKey(), model, BuildSystemPrompt(), BuildPrompt(text), stream, ct);
+        using var timeout = CreateTimeoutScope(ct);
+        var token = timeout.Token;
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await PostAsync(endpoint, RequireKey(), model, messages, stream, token);
+        }
+        catch (OperationCanceledException ex)
+        {
+            ThrowIfTimedOut(ct, ex);
+            throw;
+        }
+
+        using var _ = response;
 
         if (!response.IsSuccessStatusCode)
         {
-            var bodyText = await response.Content.ReadAsStringAsync(ct);
+            var bodyText = await response.Content.ReadAsStringAsync(token);
             Log.Error("接口返回 {Status}：{Body}", (int)response.StatusCode, Truncate(bodyText, 500));
             throw new HttpRequestException(DescribeFailure((int)response.StatusCode, bodyText));
         }
@@ -112,20 +187,33 @@ public sealed class ChatQueryService : IQueryService
         // 非流式：一次拿到整段回答，作为单段交给上层（界面渲染一次，没有打字机效果）
         if (!stream)
         {
-            var json = await response.Content.ReadAsStringAsync(ct);
+            var json = await response.Content.ReadAsStringAsync(token);
             var whole = ExtractMessage(json);
             if (!string.IsNullOrEmpty(whole))
                 yield return whole;
             yield break;
         }
 
-        await using var streamBody = await response.Content.ReadAsStreamAsync(ct);
+        await using var streamBody = await response.Content.ReadAsStreamAsync(token);
         using var reader = new StreamReader(streamBody);
 
         while (!reader.EndOfStream)
         {
-            ct.ThrowIfCancellationRequested();
-            var line = await reader.ReadLineAsync(ct);
+            string? line;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                line = await reader.ReadLineAsync(token);
+            }
+            catch (OperationCanceledException ex)
+            {
+                // 已经吐了半段再超时，别把半句话变成异常弹窗：交给上层当成正常结束
+                if (!ct.IsCancellationRequested)
+                    Log.Warning("流式读取超时（{Seconds:F0}s），保留已收到的部分", RequestTimeout.TotalSeconds);
+                ThrowIfTimedOut(ct, ex);
+                yield break;
+            }
+
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
@@ -159,7 +247,7 @@ public sealed class ChatQueryService : IQueryService
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(key))
+            if (string.IsNullOrWhiteSpace(key) && !_settings.Provider.IsLocal)
                 return (false, "还没有填写 API Key。");
 
             if (!Uri.TryCreate(endpoint, UriKind.Absolute, out _))
@@ -169,7 +257,8 @@ public sealed class ChatQueryService : IQueryService
             if (modelsUrl is not null)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                if (!string.IsNullOrWhiteSpace(key))
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
                 using var response = await Http.SendAsync(request, ct);
                 if (response.IsSuccessStatusCode)
@@ -194,7 +283,9 @@ public sealed class ChatQueryService : IQueryService
                 return (false, "还没有填写模型名。");
 
             using var probe = await PostAsync(
-                endpoint, key, model, "Reply with OK.", "ping", stream: false, maxTokens: 8, ct);
+                endpoint, key, model,
+                new[] { ChatTurn.System("You are a connectivity probe."), ChatTurn.User("ping, reply with OK.") },
+                stream: false, maxTokens: 8, ct);
 
             if (probe.IsSuccessStatusCode)
             {
@@ -222,19 +313,19 @@ public sealed class ChatQueryService : IQueryService
     /// 是 token 字段名不对还是不认识 thinking，改过来再发一次。
     /// </summary>
     private async Task<HttpResponseMessage> PostAsync(
-        string endpoint, string apiKey, string model, string systemPrompt, string prompt,
+        string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, CancellationToken ct)
-        => await PostAsync(endpoint, apiKey, model, systemPrompt, prompt, stream, _settings.MaxTokens, ct);
+        => await PostAsync(endpoint, apiKey, model, messages, stream, _settings.MaxTokens, ct);
 
     private async Task<HttpResponseMessage> PostAsync(
-        string endpoint, string apiKey, string model, string systemPrompt, string prompt,
+        string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, int maxTokens, CancellationToken ct)
     {
         var useThinking = _settings.Provider.DisableThinking;
         var useMaxCompletionTokens = _settings.Provider.PreferMaxCompletionTokens;
 
         var response = await SendAsync(
-            endpoint, apiKey, model, systemPrompt, prompt, stream, maxTokens,
+            endpoint, apiKey, model, messages, stream, maxTokens,
             useThinking, useMaxCompletionTokens, ct);
 
         if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity))
@@ -252,32 +343,30 @@ public sealed class ChatQueryService : IQueryService
         response.Dispose();
 
         return await SendAsync(
-            endpoint, apiKey, model, systemPrompt, prompt, stream, maxTokens,
+            endpoint, apiKey, model, messages, stream, maxTokens,
             retryThinking, retryMaxCompletionTokens, ct);
     }
 
     private static async Task<HttpResponseMessage> SendAsync(
-        string endpoint, string apiKey, string model, string systemPrompt, string prompt,
+        string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, int maxTokens, bool thinking, bool maxCompletionTokens, CancellationToken ct)
     {
         using var request = BuildRequest(
-            endpoint, apiKey, model, systemPrompt, prompt, stream, maxTokens, thinking, maxCompletionTokens);
+            endpoint, apiKey, model, messages, stream, maxTokens, thinking, maxCompletionTokens);
 
         return await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 
     private static HttpRequestMessage BuildRequest(
-        string endpoint, string apiKey, string model, string systemPrompt, string prompt,
+        string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, int maxTokens, bool thinking, bool maxCompletionTokens)
     {
         var body = new Dictionary<string, object?>
         {
             ["model"] = model,
-            ["messages"] = new object[]
-            {
-                new { role = "system", content = systemPrompt },
-                new { role = "user", content = prompt },
-            },
+            ["messages"] = messages
+                .Select(m => new { role = m.Role, content = m.Content })
+                .ToArray(),
             ["stream"] = stream,
         };
 
@@ -296,7 +385,10 @@ public sealed class ChatQueryService : IQueryService
         {
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+        // 本地模型没有 Key：不带 Authorization，免得某些网关把它当成无效凭据直接 401
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
         if (stream)
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -338,7 +430,8 @@ public sealed class ChatQueryService : IQueryService
         string modelsUrl, string key, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        if (!string.IsNullOrWhiteSpace(key))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
         using var response = await Http.SendAsync(request, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
@@ -456,6 +549,18 @@ public sealed class ChatQueryService : IQueryService
             sb.AppendLine(custom);
         }
 
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// 追问用的系统提示：基础规则之上，只加一条「接着上文说」。
+    /// 不加这条，模型会把用户的新问题当成一次全新的划词查询，从头解释一遍。
+    /// </summary>
+    private string BuildFollowUpSystemPrompt()
+    {
+        var sb = new StringBuilder(BuildSystemPrompt());
+        sb.AppendLine("7. 这是同一个弹窗里的追问：用户已经看过上面的回答，直接接着答；" +
+                      "不要再重复解释被查的词，也不要重新自我介绍。");
         return sb.ToString();
     }
 

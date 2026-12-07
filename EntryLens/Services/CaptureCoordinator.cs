@@ -20,6 +20,8 @@ public sealed class CaptureCoordinator
     private readonly TextCapturePipeline _pipeline;
     private readonly ImageTextService _imageText;
     private readonly IQueryService _query;
+    private readonly ChatQueryService _chat;
+    private readonly AppSettings _settings;
     private readonly ResultPopupStack _popups;
     private readonly CaptureStatsService _stats;
     private readonly HistoryService _history;
@@ -39,6 +41,8 @@ public sealed class CaptureCoordinator
         TextCapturePipeline pipeline,
         ImageTextService imageText,
         IQueryService query,
+        ChatQueryService chat,
+        AppSettings settings,
         ResultPopupStack popups,
         CaptureStatsService stats,
         HistoryService history)
@@ -46,6 +50,8 @@ public sealed class CaptureCoordinator
         _pipeline = pipeline;
         _imageText = imageText;
         _query = query;
+        _chat = chat;
+        _settings = settings;
         _popups = popups;
         _stats = stats;
         _history = history;
@@ -53,6 +59,12 @@ public sealed class CaptureCoordinator
 
     /// <summary>状态文案变化（供主窗口状态栏显示）。</summary>
     public event Action<string>? StatusChanged;
+
+    /// <summary>
+    /// 需要用户去设置页（例如首跑没配 Key）：参数是页面 key，主窗口负责把它显示出来。
+    /// 用事件而不是直接持有窗口，避免取词链路反向依赖界面。
+    /// </summary>
+    public event Action<string>? SettingsRequested;
 
     /// <summary>一次取词结束后触发（供界面刷新统计）。</summary>
     public event Action? CaptureCompleted;
@@ -77,6 +89,14 @@ public sealed class CaptureCoordinator
             {
                 // 忽略激活失败
             }
+            return;
+        }
+
+        // 首跑：没有可用的模型就先把人领到设置页。让用户选完词、截完图，最后才在弹窗里
+        // 看到一句「还没有填写 API Key」，是最容易劝退的一步。
+        if (!_settings.ReadyToQuery)
+        {
+            ShowSetupGuidance();
             return;
         }
 
@@ -275,6 +295,7 @@ public sealed class CaptureCoordinator
             UiLagMonitor.Stage = "创建弹窗";
             popup = _popups.Create(text);
             popup.RetryRequested += retryText => _ = RunWithTextAsync(retryText, popup);
+            popup.FollowUpRequested += question => _ = FollowUpAsync(popup, question);
             popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
 
             var anchor = _anchor ?? GetCursorScreenPosition();
@@ -358,11 +379,109 @@ public sealed class CaptureCoordinator
         // 走后台线程，SQLite 写盘不占查询链路的收尾时间。
         if (answer.Length > 0 && !ct.IsCancellationRequested)
         {
+            // 这一轮问答就是后续追问的上文
+            popup.Conversation.Clear();
+            popup.Conversation.Add(ChatTurn.User(text));
+            popup.Conversation.Add(ChatTurn.Assistant(answer.ToString()));
+
             var snapshot = (Query: text, Answer: answer.ToString(), Source: sourceLabel, App: sourceApp);
             _ = Task.Run(() => _history.Add(snapshot.Query, snapshot.Answer, snapshot.Source, snapshot.App));
         }
 
         return firstTokenMs;
+    }
+
+    /// <summary>
+    /// 同窗追问：在已有弹窗里接着问，带上这一层的问答。
+    ///
+    /// 与「重新查询」的区别：不新建弹窗、不清空内容，把追问接在同一篇文档后面。
+    /// 这也是它存在的理由——划词的下一步通常是「懂了但不确定」，一换窗口上下文就断了。
+    /// </summary>
+    public async Task FollowUpAsync(ResultPopupWindow popup, string question)
+    {
+        if (string.IsNullOrWhiteSpace(question) || popup.IsClosed)
+            return;
+
+        var ct = BeginNewRequest().Token;
+        var sw = Stopwatch.StartNew();
+        UiLagMonitor.Stage = "追问";
+
+        // 快照：流式期间弹窗里的对话还会变化，边读边改会拿到半截
+        var history = popup.Conversation.ToList();
+        var answer = new StringBuilder();
+        long? firstTokenMs = null;
+        var chunks = 0;
+        var dispatcher = popup.Dispatcher;
+
+        Log.Information("追问：{Preview}（上文 {Turns} 条）", Preview(question), history.Count);
+
+        try
+        {
+            await Task.Run(async () =>
+            {
+                await foreach (var chunk in _chat.FollowUpStreamAsync(history, question, ct))
+                {
+                    if (popup.IsClosed)
+                    {
+                        Log.Information("弹窗已关闭，停止追问");
+                        break;
+                    }
+
+                    chunks++;
+                    firstTokenMs ??= sw.ElapsedMilliseconds;
+                    answer.Append(chunk);
+
+                    UiLagMonitor.Stage = "流式渲染";
+                    _ = dispatcher.BeginInvoke(DispatcherPriority.Background,
+                        new Action(() => popup.AppendAnswer(chunk)));
+                }
+            });
+
+            await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            if (!popup.IsClosed)
+                popup.FinishAnswer();
+
+            UiLagMonitor.Stage = "空闲";
+            SetStatus("回答完成");
+
+            // 只有真拿到内容才记进对话，否则下一轮会带着一条空的 assistant 消息
+            if (answer.Length > 0 && !ct.IsCancellationRequested)
+            {
+                popup.Conversation.Add(ChatTurn.User(question));
+                popup.Conversation.Add(ChatTurn.Assistant(answer.ToString()));
+            }
+
+            Log.Information("追问完成：总 {Total}ms 首字 {First}ms 分段 {Chunks}",
+                sw.ElapsedMilliseconds, firstTokenMs ?? 0, chunks);
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Information("追问被取消");
+            SetStatus("已取消");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "追问失败");
+            SetStatus($"追问失败：{ex.Message}");
+
+            // 追问失败只在文档末尾补一行，不盖住已经看过的那篇回答
+            popup.AppendFollowUpError(ex.Message);
+        }
+    }
+
+    /// <summary>首跑引导：把主窗口摆到「模型」页，而不是丢一句错误给用户。</summary>
+    private void ShowSetupGuidance()
+    {
+        Log.Information("尚未配置可用的模型服务商，引导到模型页");
+        SetStatus("先选一个模型服务商");
+
+        SettingsRequested?.Invoke("model");
+
+        ShowNoticePopup("还差一步：选个模型",
+            "EntryLens 需要一个模型来回答问题，现在还没配。\n\n" +
+            "· 有 API Key：在「模型」页选服务商、粘贴 Key，点「测试」确认。\n" +
+            "· 不想花钱：选「Ollama（本机）」，本机装过 Ollama 就能直接跑，不用 Key。");
     }
 
     private void ShowNoticePopup(string source, string message)

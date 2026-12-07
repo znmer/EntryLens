@@ -5,6 +5,25 @@ namespace EntryLens.Tests;
 
 public class ProviderCatalogTests
 {
+    [Fact]
+    public void 本机Ollama能按地址认领()
+    {
+        var provider = ProviderCatalog.MatchByEndpoint("http://localhost:11434/v1/chat/completions");
+
+        Assert.NotNull(provider);
+        Assert.Equal("ollama", provider!.Id);
+        Assert.True(provider.IsLocal);
+    }
+
+    [Fact]
+    public void 本机Ollama不需要Key也允许发起_query()
+    {
+        var settings = new AppSettings { ProviderId = "ollama" };
+
+        Assert.True(settings.ReadyToQuery);
+        Assert.Equal("", settings.EffectiveApiKey);
+    }
+
     [Theory]
     [InlineData("https://api.deepseek.com/chat/completions", "deepseek")]
     [InlineData("https://api.deepseek.com/v1/chat/completions", "deepseek")]
@@ -27,7 +46,7 @@ public class ProviderCatalogTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("http://localhost:11434/v1/chat/completions")]
+    [InlineData("http://192.168.1.9:8080/v1/chat/completions")]
     [InlineData("https://example.com/v1/chat/completions")]
     public void 认不出的地址返回空(string? endpoint)
     {

@@ -105,7 +105,7 @@ EntryLens/
     ImageTextService.cs      截图 → 选定 OCR 引擎（不可用自动换另一个）
     Ocr/                     ITextRecognizer + WeChatOcr / RapidOcr + OcrOutcome
     IQueryService.cs         查询接口（调用方只认它；实现链见下三行）
-    ProviderCatalog.cs       内置 16 家服务商 + 每家常用模型；接口地址、Key 申请入口、参数习惯都在这里
+    ProviderCatalog.cs       内置 16 家云端 + 本机 Ollama，每家常用模型；接口地址、Key 申请入口、参数习惯都在这里
     ChatQueryService.cs      OpenAI 兼容流式接口 + 系统提示词；参数被拒时按错误文本改一次重发
     CachedQueryService.cs    LRU 缓存装饰器
     DictionaryQueryService.cs 内置/本地词典优先

@@ -77,6 +77,10 @@ public partial class ModelPage : UserControl
         ApiKeyBox.Password = _settings.KeyFor(provider.Id);
         KeyHintMark.Hint = BuildKeyHint(provider);
 
+        // 本地模型（Ollama）不要 Key：整块（标题 + 输入框 + 分隔线）一起收起来，
+        // 留一个空行只会让人以为「还差一步没填」。
+        KeySection.Visibility = provider.IsLocal ? Visibility.Collapsed : Visibility.Visible;
+
         // 「申请入口」只在有申请页地址时给：自定义那家没有官网可去
         KeyPortalLink.Visibility = string.IsNullOrWhiteSpace(provider.KeyUrl)
             ? Visibility.Collapsed
@@ -91,6 +95,9 @@ public partial class ModelPage : UserControl
 
     private string BuildKeyHint(ProviderPreset provider)
     {
+        if (provider.IsLocal)
+            return "跑在本机，不需要 Key。确认 Ollama 已启动（ollama serve），模型名用 ollama list 里那一列。";
+
         var stored = _settings.KeyFor(provider.Id);
         var fromEnv = string.IsNullOrWhiteSpace(stored) && !string.IsNullOrWhiteSpace(_settings.EffectiveApiKey);
 
@@ -158,7 +165,13 @@ public partial class ModelPage : UserControl
             }
         }
 
+        // 本地模型思考也占 token，默认 400 常常「想完了、正文没了」。切过来时抬到 2000，
+        // 云端仍沿用用户原来的设置——不要在用户没察觉时改云端的花费习惯。
+        if (provider.IsLocal && _settings.MaxTokens < 1000)
+            _settings.MaxTokens = 2000;
+
         LoadInterface();
+        LoadAnswer();
         Commit($"已切换到 {provider.Name}");
     }
 
@@ -252,7 +265,8 @@ public partial class ModelPage : UserControl
             ? _settings.EffectiveApiKey
             : ApiKeyBox.Password;
 
-        if (string.IsNullOrWhiteSpace(key))
+        // 本地模型没有 Key，直接读 /v1/models
+        if (string.IsNullOrWhiteSpace(key) && !_settings.Provider.IsLocal)
         {
             SetTestResult("先填 Key，再刷新列表。", State.Warning);
             return;
@@ -378,9 +392,10 @@ public partial class ModelPage : UserControl
     /// </summary>
     private void RefreshWelcome()
     {
-        WelcomeBanner.Visibility = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        // 本地模型不需要 Key，横幅自然不该出现（否则「还差一步」会一直挂着）
+        WelcomeBanner.Visibility = _settings.ReadyToQuery
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
         var provider = _settings.Provider;
         WelcomeHint.Text = provider.Id == ProviderCatalog.CustomId

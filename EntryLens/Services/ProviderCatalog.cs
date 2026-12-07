@@ -22,13 +22,20 @@ public sealed record ProviderPreset(
     bool SupportsModelList,
     bool DisableThinking,
     bool PreferMaxCompletionTokens,
-    ModelPreset[] Models)
+    ModelPreset[] Models,
+    bool LocalNoKey = false)
 {
     /// <summary>聊天的完整地址。</summary>
     public string ChatEndpoint => BaseUrl.TrimEnd('/') + "/chat/completions";
 
     /// <summary>模型列表地址（拿不到就返回 null，界面不给刷新按钮）。</summary>
     public string? ModelsEndpoint => SupportsModelList ? BaseUrl.TrimEnd('/') + "/models" : null;
+
+    /// <summary>
+    /// 跑在本机、不需要密钥（Ollama 这类）。界面据此隐藏 Key 输入，
+    /// 查询链放宽到 300 秒超时——本地模型慢，60 秒会切在半句话上。
+    /// </summary>
+    public bool IsLocal => LocalNoKey;
 }
 
 /// <summary>
@@ -260,6 +267,25 @@ public static class ProviderCatalog
                 new ModelPreset("deepseek-ai/DeepSeek-V4.1", "DeepSeek V4.1", "开源模型，按量计费"),
                 new ModelPreset("Qwen/Qwen3.8-27B", "Qwen3.8 27B"),
             }),
+
+        // ===== 本地 =====
+        // Ollama 的 OpenAI 兼容层在 /v1，模型名就是 `ollama list` 里那一列。
+        // 不用 Key，但要占住一个厂商位——否则用户只能去「自定义」手填，
+        // 还得随便编一个假 Key 才能过 RequireKey。
+        new("ollama", "Ollama（本机）",
+            "http://localhost:11434/v1",
+            KeyUrl: "",
+            DocsUrl: "https://docs.ollama.com/api/openai-compatibility",
+            KeyHint: "本地模型不用 Key，装好 Ollama 并 ollama pull 过模型即可。",
+            SupportsModelList: true, DisableThinking: true, PreferMaxCompletionTokens: false,
+            new[]
+            {
+                new ModelPreset("deepseek-r1:14b", "DeepSeek R1 14B", "本地推理，会先想再答"),
+                new ModelPreset("qwen3:8b", "Qwen3 8B", "中文好，8G 显存够"),
+                new ModelPreset("llama3.1:8b", "Llama 3.1 8B"),
+                new ModelPreset("gemma3:12b", "Gemma 3 12B"),
+            },
+            LocalNoKey: true),
     };
 
     public static ProviderPreset Find(string? id)

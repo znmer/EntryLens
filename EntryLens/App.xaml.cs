@@ -666,6 +666,30 @@ public partial class App : Application
             await Task.Delay(350);
             RenderWindowToPng(popup, "uitest-popup-default.png");
 
+            // 同窗追问形态：追问接在原回答后面 + 输入框展开
+            try
+            {
+                popup.ClearAnswer();
+                popup.SetSource("backpressure");
+                popup.AppendAnswer("**背压**：下游处理不过来时，向上游传递压力，让它放慢生产速度。\n");
+                popup.FinishAnswer();
+                await Task.Delay(220);
+
+                popup.BeginFollowUp("它和限流有什么区别？");
+                popup.AppendAnswer("限流是主动拒绝请求，背压是通知上游减速——前者丢请求，后者不丢。\n");
+                popup.FinishAnswer();
+                await Task.Delay(220);
+
+                popup.EnterFollowUpMode();
+                await Task.Delay(350);
+                RenderWindowToPng(popup, "uitest-popup-followup.png");
+                popup.ExitFollowUpMode();
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·追问形态渲染失败");
+            }
+
             // 失败提示形态
             popup.ClearAnswer();
             popup.ShowNotice("截图文字识别 · 失败",
@@ -1698,14 +1722,49 @@ public partial class App : Application
     {
         Log.Error(e.Exception, "界面线程未捕获异常");
 
-        // 兜底：不让单个异常把程序带走，同时给出可复制的错误信息
-        MessageBox.Show(
-            $"程序出错：\n{e.Exception.Message}\n\n详细日志：{LogService.CurrentFile}",
+        // 兜底：不让单个异常把程序带走，同时给出一条「出问题了该怎么办」的路。
+        // 只弹一个日志路径等于没给路——用户不会去 %AppData% 里翻文件。
+        var wantsReport = MessageBox.Show(
+            $"程序出错了：\n{e.Exception.Message}\n\n" +
+            "要不要顺手导出一份诊断包？里面只有日志和脱敏后的配置，不含查询内容，也不含 Key。",
             "EntryLens",
-            MessageBoxButton.OK,
+            MessageBoxButton.YesNo,
             MessageBoxImage.Error);
 
+        if (wantsReport == MessageBoxResult.Yes)
+            ExportDiagnosticsForReport();
+
         e.Handled = true;
+    }
+
+    /// <summary>崩溃时的一键反馈：导出诊断包到桌面，并告诉用户发到哪、怎么发。</summary>
+    private void ExportDiagnosticsForReport()
+    {
+        try
+        {
+            var path = _provider?.GetService<DiagnosticsService>()?.Export();
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            // 顺手把文件名复制走：比让用户自己去桌面找要省事
+            ClipboardWriter.TrySetText(path);
+
+            MessageBox.Show(
+                $"诊断包已导出到桌面：\n{Path.GetFileName(path)}\n\n" +
+                "发到 xzephyr@foxmail.com 就行（文件名已经复制到剪贴板）。",
+                "EntryLens",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "崩溃时导出诊断包失败");
+            MessageBox.Show(
+                $"导出诊断包失败：{ex.Message}\n\n详细日志：{LogService.CurrentFile}",
+                "EntryLens",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     private static void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)

@@ -1,0 +1,25 @@
+name: 提个想法
+description: 想要的功能、觉得别扭的地方
+title: "[想法] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: scene
+    attributes:
+      label: 你当时在做什么
+      description: 描述场景比描述方案有用——「划完一段代码想接着问」比「加个按钮」更好判断
+      placeholder: 查完一个报错，想接着问「这个异常一般怎么处理」
+    validations:
+      required: true
+
+  - type: textarea
+    id: pain
+    attributes:
+      label: 现在哪里别扭
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你想到的办法（可选）

@@ -172,6 +172,12 @@ public partial class ResultPopupWindow : Window
         // 复用实例上还挂着上一次查询注册的「重查」回调（闭包捕获的是旧弹窗），
         // 不清掉就会一次点击触发多次查询。
         RetryRequested = null;
+        FollowUpRequested = null;
+
+        // 追问输入框复位：隐藏时保持窗口的 NOACTIVATE 状态，不要偷偷装回点外部关闭钩子
+        _followUpMode = false;
+        FollowUpBar.Visibility = Visibility.Collapsed;
+        FollowUpBox.Text = "";
 
         RefreshThemeIfNeeded();
 
@@ -246,6 +252,9 @@ public partial class ResultPopupWindow : Window
     {
         if (_editMode)
             ExitEditMode();
+
+        if (_followUpMode)
+            ExitFollowUpMode();
 
         // 锚点所在屏幕的工作区 + DPI
         var (workLeft, workTop, workRight, workBottom, scale, source) =
@@ -617,6 +626,160 @@ public partial class ResultPopupWindow : Window
 
     #endregion
 
+    #region 同窗追问
+
+    /// <summary>用户在弹窗里提了一个追问（参数是问题原文，不含上文；上文由 Conversation 带）。</summary>
+    public event Action<string>? FollowUpRequested;
+
+    /// <summary>
+    /// 这一层弹窗的对话：首条 user 是查询词，其后是助手回答与每次追问。
+    /// 追问时整段发回模型，否则「它和 XX 有什么区别」这类问题模型不知道「它」是谁。
+    /// </summary>
+    internal List<ChatTurn> Conversation { get; } = new();
+
+    /// <summary>追问输入框是否展开（展开期间窗口临时可获得键盘焦点）。</summary>
+    private bool _followUpMode;
+
+    /// <summary>下一次重排后是否滚到底部：追问要让人看见新内容，首次回答则保持「停在开头」的阅读习惯。</summary>
+    private bool _scrollToBottom;
+
+    private void FollowUpBtn_Click(object sender, RoutedEventArgs e)
+    {
+        // 出错提示态没有可追问的内容，按钮点了也没意义
+        if (NoticeText.Visibility == Visibility.Visible)
+            return;
+
+        EnterFollowUpMode();
+    }
+
+    internal void EnterFollowUpMode()
+    {
+        if (_followUpMode)
+        {
+            FollowUpBox.Focus();
+            return;
+        }
+
+        _followUpMode = true;
+        FollowUpBar.Visibility = Visibility.Visible;
+        FollowUpBox.Text = "";
+        UpdateFollowUpPlaceholder();
+
+        // 输入要键盘焦点：临时摘掉 NOACTIVATE（和「点原文框改词」同一套做法）。
+        // 代价是此刻会抢焦点，所以只在用户主动点「追问」时发生。
+        if (_hwnd != 0)
+        {
+            var style = GetWindowLong(_hwnd, GWL_EXSTYLE);
+            SetWindowLong(_hwnd, GWL_EXSTYLE, style & ~WS_EX_NOACTIVATE);
+            Activate();
+        }
+
+        UninstallClickAwayHook();
+        FollowUpBox.Focus();
+    }
+
+    internal void ExitFollowUpMode()
+    {
+        if (!_followUpMode)
+            return;
+
+        _followUpMode = false;
+        FollowUpBar.Visibility = Visibility.Collapsed;
+        RestoreNoActivate();
+        InstallClickAwayHook();
+    }
+
+    private void FollowUpBox_TextChanged(object sender, TextChangedEventArgs e)
+        => UpdateFollowUpPlaceholder();
+
+    private void UpdateFollowUpPlaceholder()
+        => FollowUpPlaceholder.Visibility = string.IsNullOrEmpty(FollowUpBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    private void FollowUpBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            SendFollowUp();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            ExitFollowUpMode();
+        }
+    }
+
+    private void FollowUpSendBtn_Click(object sender, RoutedEventArgs e) => SendFollowUp();
+
+    /// <summary>焦点离开窗口就收起输入框：留在"可激活"状态会让点外部关闭失效，用户会觉得弹窗关不掉。</summary>
+    private void FollowUpBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!_followUpMode)
+            return;
+
+        // 点「发送」按钮时焦点还在本窗口里，不能当成离开
+        if (e.NewFocus is DependencyObject target && IsInsideWindow(target))
+            return;
+
+        ExitFollowUpMode();
+    }
+
+    private bool IsInsideWindow(DependencyObject target)
+    {
+        for (var node = target; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, this))
+                return true;
+        }
+        return false;
+    }
+
+    private void SendFollowUp()
+    {
+        var question = FollowUpBox.Text?.Trim();
+        ExitFollowUpMode();
+
+        if (string.IsNullOrWhiteSpace(question))
+            return;
+
+        BeginFollowUp(question);
+        FollowUpRequested?.Invoke(question);
+    }
+
+    /// <summary>
+    /// 把追问和它的回答接在同一篇文档里：分隔线 + 加粗的问题，然后照常流式追加。
+    /// 不另开弹窗，是因为追问的价值全在「上文还看得见」。
+    /// </summary>
+    internal void BeginFollowUp(string question)
+    {
+        LoadingText.Visibility = Visibility.Collapsed;
+        NoticeText.Visibility = Visibility.Collapsed;
+        AnswerViewer.Visibility = Visibility.Visible;
+
+        _answer.Append("\n\n---\n\n**追问**：").Append(question).Append("\n\n");
+        _scrollToBottom = true;
+
+        EnsureRenderTimer();
+    }
+
+    /// <summary>
+    /// 追问失败：只在文档末尾补一行引用，不盖住已经看过的那篇回答
+    /// （那是用户已经读过的内容，弹窗一换就找不回来了）。
+    /// </summary>
+    internal void AppendFollowUpError(string message)
+    {
+        _answer.Append("\n\n> 追问没成功：")
+            .Append(message.Replace("\r", " ").Replace("\n", " "))
+            .Append("\n\n");
+
+        _scrollToBottom = true;
+        RenderAnswer();   // 错误要立刻可见，不等节流
+    }
+
+    #endregion
+
     #region 内容
 
     /// <summary>先把原文回显，再追加流式答案。</summary>
@@ -635,6 +798,14 @@ public partial class ResultPopupWindow : Window
         NoticeText.Visibility = Visibility.Collapsed;
         AnswerViewer.Visibility = Visibility.Visible;
 
+        EnsureRenderTimer();
+    }
+
+    /// <summary>
+    /// 建一次去抖计时器并让它跑起来。首次查询与追问都要用，逻辑不重复。
+    /// </summary>
+    private void EnsureRenderTimer()
+    {
         _renderTimer ??= new DispatcherTimer(
             TimeSpan.FromMilliseconds(DefaultRenderIntervalMs),
             DispatcherPriority.Background,
@@ -710,8 +881,19 @@ public partial class ResultPopupWindow : Window
             AnswerViewer.UpdateLayout();
             var layoutMs = sw.Elapsed.TotalMilliseconds - setMs - themeMs;
 
-            if (scroll is not null && keepOffset > 0)
-                scroll.ScrollToVerticalOffset(keepOffset);
+            if (scroll is not null && (_scrollToBottom || keepOffset > 0))
+            {
+                // 追问：新内容在底部，跟着走；首次回答：停在用户正在看的地方
+                if (_scrollToBottom)
+                {
+                    scroll.ScrollToEnd();
+                    _scrollToBottom = false;
+                }
+                else
+                {
+                    scroll.ScrollToVerticalOffset(keepOffset);
+                }
+            }
 
             var scrollMs = sw.Elapsed.TotalMilliseconds - setMs - themeMs - layoutMs;
 
@@ -783,6 +965,10 @@ public partial class ResultPopupWindow : Window
         _answer.Clear();
         _renderedLength = 0;
         _renderTimer?.Stop();
+        _scrollToBottom = false;
+
+        // 换了一条查询词，上一轮的问答就不能再当追问的上文
+        Conversation.Clear();
 
         // 新回答重新从最快节奏开始：上一次回答若是长文档，节流会停在 450ms，
         // 不清掉的话这一条的开头就会显得一顿一顿的。

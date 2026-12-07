@@ -75,22 +75,25 @@
 
                     </StackPanel>
 
-                    <Border Style="{StaticResource CardDivider}"/>
+                    <!-- 本地模型（Ollama）整块都不需要：连分隔线一起收起来，否则会留一条空行 -->
+                    <StackPanel x:Name="KeySection">
+                        <Border Style="{StaticResource CardDivider}"/>
 
-                    <StackPanel Margin="16,14">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="API Key" Style="{StaticResource SettingTitle}"/>
-                                <controls:HintMark x:Name="KeyHintMark" Margin="6,0,0,0"/>
-                            </StackPanel>
-                            <ui:HyperlinkButton Grid.Column="1" x:Name="KeyPortalLink" Content="申请入口"
-                                                VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
-                        </Grid>
-                        <PasswordBox x:Name="ApiKeyBox" Margin="0,8,0,0" LostFocus="ApiKey_LostFocus"/>
+                        <StackPanel Margin="16,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="API Key" Style="{StaticResource SettingTitle}"/>
+                                    <controls:HintMark x:Name="KeyHintMark" Margin="6,0,0,0"/>
+                                </StackPanel>
+                                <ui:HyperlinkButton Grid.Column="1" x:Name="KeyPortalLink" Content="申请入口"
+                                                    VerticalAlignment="Center" Click="OpenKeyPortal_Click"/>
+                            </Grid>
+                            <PasswordBox x:Name="ApiKeyBox" Margin="0,8,0,0" LostFocus="ApiKey_LostFocus"/>
+                        </StackPanel>
                     </StackPanel>
 
                     <Border Style="{StaticResource CardDivider}"/>

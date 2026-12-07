@@ -17,7 +17,7 @@
 - **可换 Typora 主题**：直接读 `%APPDATA%\Typora\themes\*.css`，取正文/标题/代码/表格配色与字体；查询页可展开实时样张预览，弹窗外壳同步换色
 - **一体化主界面**：左侧标签栏（常规 / 查询页 / 模型 / 热键 / 历史 / 帮助），与设置页合并成一个窗口；标签栏宽度可拖动（180~420px，记住宽度）
 - **查询历史**：本地 SQLite，搜索、查看完整答案、重新查询、复制、删除、清空
-- **多服务商**：内置 16 家（OpenAI / Claude / Gemini / Grok / Mistral / Groq / OpenRouter / DeepSeek / Kimi / 智谱 / 通义 / 豆包 / 文心 / MiniMax / 混元 / 硅基流动），选服务商后接口地址自动填，只贴 Key；每家 Key 分开存，模型可从接口实时刷新
+- **多服务商**：内置 16 家云端（OpenAI / Claude / Gemini / Grok / Mistral / Groq / OpenRouter / DeepSeek / Kimi / 智谱 / 通义 / 豆包 / 文心 / MiniMax / 混元 / 硅基流动）+ 本机 Ollama，选服务商后接口地址自动填，只贴 Key；每家 Key 分开存，模型可从接口实时刷新
 - **设置可调**：热键 + 鼠标触发键、服务商/模型/Key、截图识别引擎、回答语言、自定义提示词、弹窗文字大小与尺寸、点击外部是否关闭、界面主题、开机自启/托盘启动
 - **两种截图识别引擎**：微信 OCR（默认，中文最准、离线）/ RapidOCR（开源 ONNX，备选，缺组件时自动顶上）
 - **流式输出**：先回显原文，再逐字追加答案；本地词典 → 缓存 → 大模型三级查询链，流式可关
@@ -45,7 +45,7 @@
 
 1. 运行 `EntryLens-Setup.exe`：界面里可以改安装位置，默认 `%LocalAppData%\EntryLens`。不改就是一路点「安装」。不需要管理员权限，桌面和开始菜单会出现快捷方式
    - `EntryLens-win-Setup.exe` 是官方一键安装包，不给选目录，直接装到默认位置。两个装出来的东西完全一样，只是前者多一层选择
-2. 首次启动会停在「模型」页：先选服务商（默认 DeepSeek，也可以换成 OpenAI、Claude、Gemini、Kimi、通义、豆包等 16 家），点「打开申请页」去创建 Key，粘进输入框，点「测试」确认可用（也可以用环境变量，如 `DEEPSEEK_API_KEY`）
+2. 首次启动会停在「模型」页：先选服务商（默认 DeepSeek，也可以换成 OpenAI、Claude、Gemini、Kimi、通义、豆包等 16 家，或者本机 Ollama），点「打开申请页」去创建 Key，粘进输入框，点「测试」确认可用（也可以用环境变量，如 `DEEPSEEK_API_KEY`）
 3. 任意程序里选中文字 → 按快捷键（默认 `F8`，可在「热键」页改）；没选中文字时会进入截图框选
 4. 想用鼠标触发：在「热键」页勾选中键 / 侧键，注意勾上后这些键原有的滚动、前进后退会失效（界面里有说明）
 5. 以后有新版本：「常规 → 关于 → 检查更新」，下载完自动重启；也可以不理会
@@ -71,7 +71,7 @@
 明文存在 `config.json`（安装版在 `%AppData%\EntryLens\`，便携版在 exe 旁边），只用于调用你自己配置的接口。用的是哪家，就只有那家的 Key 会发出去。不要把整个文件夹发给别人。
 
 **能换别的大模型吗**
-能。「模型」页第一个下拉就是服务商，内置 16 家加一个「自定义」：
+能。「模型」页第一个下拉就是服务商，内置 16 家云端 + 本机 Ollama + 「自定义」：
 
 | 国外 | 国内 |
 |---|---|
@@ -120,9 +120,12 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 想用微信 OCR 时，把官方发布包里的 `wco_data/` 放到 exe 旁即可。`libs/WeChatOcr.dll` 保留在仓库里以便编译。
 `EntryLens/models/zh/` 是 RapidOCR 中文模型（PaddleOCR，Apache-2.0）。
 
-本机开发用 `dev.bat`：`dev.bat build` / `run` / `publish` / `pack` / `wizard`。
+本机开发用 `dev.bat`：`dev.bat build` / `run` / `test` / `publish` / `pack` / `wizard`。
+- `build` 编译主程序；`test` 跑 `EntryLens.Tests` 的单元测试（配置迁移、厂商表、预览截断、主题 css 解析），几秒出结果
 - `pack` 用 Velopack 打安装包到 `releases\`（`EntryLens-win-Setup.exe` + `nupkg` + 更新清单）
 - `wizard` 把上面那个安装包内嵌进 `EntryLens.Setup\`（.NET Framework 4.8 的小程序，不带运行时），产出 `dist\EntryLens-Setup.exe`。要先 `pack` 再过一遍，否则内嵌的是旧版本
+- 推上去之后 CI（`.github/workflows/build.yml`）会在 Windows runner 上跑同样的 restore / build / test
+
 
 ## 目录结构
 

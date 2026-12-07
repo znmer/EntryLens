@@ -1,0 +1,72 @@
+name: 报告问题
+description: 功能不正常、崩溃、界面错位
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说清三件事，问题通常就能直接定位：**版本号、系统、怎么复现**。
+        提之前可以先点托盘菜单里的「导出诊断包」，把打包好的 zip 拖进来——里面有日志和脱敏配置。
+
+  - type: input
+    id: version
+    attributes:
+      label: EntryLens 版本
+      description: 主界面左下角、或「帮助 → 关于」里能看到
+      placeholder: 1.1.6
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: 系统版本
+      description: Win + R 输入 winver 可查
+      placeholder: Windows 11 23H2 (22631.4460)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: distribution
+    attributes:
+      label: 装的是哪个包
+      options:
+        - EntryLens-Setup.exe（可选目录的安装包）
+        - EntryLens-win-Setup.exe（官方一键包）
+        - 绿色版 zip（解压即用）
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么复现
+      description: 按顺序写你做了什么，越具体越好
+      placeholder: |
+        1. 在 Chrome 里选中一段英文
+        2. 按 F8
+        3. 弹窗出现后 2 秒变成空白
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望看到什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际看到什么
+      description: 有截图直接拖进来
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 其它线索（可选）
+      description: 用的是哪家服务商与模型、有没有同时开着别的划词工具、是否在全屏程序里

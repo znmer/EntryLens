@@ -85,6 +85,8 @@ public partial class MainWindow : FluentWindow
         _hotKey.Pressed += OnCaptureRequested;
         _mouseTrigger.Triggered += OnCaptureRequested;
         _coordinator.StatusChanged += OnStatusChanged;
+        // 首跑没配模型时，取词链路会请求把设置页摆到前面来（用户按了快捷键，却还没法查）
+        _coordinator.SettingsRequested += ShowPage;
 
         _tray.Initialize();
         _tray.ShowRequested += RestoreFromTray;

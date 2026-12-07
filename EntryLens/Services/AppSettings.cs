@@ -248,6 +248,10 @@ public sealed class AppSettings
     {
         get
         {
+            // 本地模型（Ollama）不认 Authorization，别去翻环境变量凑一个假 Key
+            if (Provider.IsLocal)
+                return "";
+
             var key = KeyFor(ProviderId);
             if (!string.IsNullOrWhiteSpace(key))
                 return key;
@@ -262,6 +266,13 @@ public sealed class AppSettings
             return Environment.GetEnvironmentVariable("ENTRYLENS_API_KEY") ?? "";
         }
     }
+
+    /// <summary>
+    /// 当前配置能不能直接查。首跑引导靠它判断：没 Key 又选了云端厂商时，
+    /// 不要在弹窗里甩一句「还没有填写 API Key」就结束，得把用户领到该去的地方。
+    /// </summary>
+    [JsonIgnore]
+    public bool ReadyToQuery => Provider.IsLocal || !string.IsNullOrWhiteSpace(EffectiveApiKey);
 
     /// <summary>热键的可读描述。</summary>
     [JsonIgnore]
