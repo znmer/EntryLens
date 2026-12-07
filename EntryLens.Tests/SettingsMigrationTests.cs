@@ -126,8 +126,23 @@ public class SettingsMigrationTests
     public void 当前版本且各项都在范围内_不报告改动()
     {
         // 这个断言保护的是「不要每次启动都写盘」：多余的 Save 会在只读目录里刷警告
+        var settings = new AppSettings
+        {
+            ConfigVersion = AppSettings.CurrentConfigVersion,
+            DeviceId = "已有设备标识",
+        };
+
+        Assert.False(settings.NormalizeForRead());
+    }
+
+    [Fact]
+    public void 没有设备标识时补一个且只补一次()
+    {
+        // 试用通道按设备限流，这个字段必须落盘；但补过之后不该再报改动
         var settings = new AppSettings { ConfigVersion = AppSettings.CurrentConfigVersion };
 
+        Assert.True(settings.NormalizeForRead());
+        Assert.False(string.IsNullOrWhiteSpace(settings.DeviceId));
         Assert.False(settings.NormalizeForRead());
     }
 }

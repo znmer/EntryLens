@@ -78,9 +78,9 @@ public partial class ModelPage : UserControl
         ApiKeyBox.Password = _settings.KeyFor(provider.Id);
         KeyHintMark.Hint = BuildKeyHint(provider);
 
-        // 本地模型（Ollama）不要 Key：整块（标题 + 输入框 + 分隔线）一起收起来，
+        // 本机模型与试用通道都不要 Key：整块（标题 + 输入框 + 分隔线）一起收起来，
         // 留一个空行只会让人以为「还差一步没填」。
-        KeySection.Visibility = provider.IsLocal ? Visibility.Collapsed : Visibility.Visible;
+        KeySection.Visibility = provider.NeedsKey ? Visibility.Visible : Visibility.Collapsed;
 
         // 「申请入口」只在有申请页地址时给：自定义那家没有官网可去
         KeyPortalLink.Visibility = string.IsNullOrWhiteSpace(provider.KeyUrl)
@@ -98,6 +98,9 @@ public partial class ModelPage : UserControl
     {
         if (provider.IsLocal)
             return "跑在本机，不需要 Key。确认 Ollama 已启动（ollama serve），模型名用 ollama list 里那一列。";
+
+        if (provider.IsDemo)
+            return "内置通道，不用填 Key，选中就能用。";
 
         var stored = _settings.KeyFor(provider.Id);
         var fromEnv = string.IsNullOrWhiteSpace(stored) && !string.IsNullOrWhiteSpace(_settings.EffectiveApiKey);
@@ -266,8 +269,8 @@ public partial class ModelPage : UserControl
             ? _settings.EffectiveApiKey
             : ApiKeyBox.Password;
 
-        // 本地模型没有 Key，直接读 /v1/models
-        if (string.IsNullOrWhiteSpace(key) && !_settings.Provider.IsLocal)
+        // 本地模型和试用通道没有 Key，直接读 /v1/models
+        if (string.IsNullOrWhiteSpace(key) && _settings.Provider.NeedsKey)
         {
             SetTestResult("先填 Key，再刷新列表。", State.Warning);
             return;
@@ -424,7 +427,7 @@ public partial class ModelPage : UserControl
         FreeTierPanel.Children.Clear();
 
         var free = ProviderCatalog.All
-            .Where(p => p.HasFreeTier && !p.IsLocal)
+            .Where(p => p.HasFreeTier && !p.IsLocal && !p.IsDemo)
             .OrderBy(p => DomesticIds.Contains(p.Id) ? 0 : 1)
             .Take(4)
             .ToList();

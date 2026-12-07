@@ -24,7 +24,9 @@ const http = require('http');
 const PORT = Number(process.env.PORT) || 9000;
 const ALIAS = 'el-lite';
 const UPSTREAM = 'https://api.siliconflow.cn/v1/chat/completions';
-const DEFAULT_MODEL = 'deepseek-ai/DeepSeek-V4-Flash';
+// 划词查询是「解释一句、提取一句」的短任务，要的是首字快。
+// DeepSeek-V4-Flash 是推理模型，实测比这个慢三倍还多，所以默认不用它。
+const DEFAULT_MODEL = 'Qwen/Qwen3-30B-A3B-Instruct-2507';
 const DEFAULT_TOTAL = 200;
 const DEFAULT_DEVICE = 20;
 const MAX_TOKENS_CAP = 800;
@@ -36,6 +38,7 @@ const MAX_BODY = 512 * 1024;
 // 也就是说这是「防手滑」，不是「防攻击」。真正的成本上限是上游 Key 的余额，
 // 为了几十个人的量去挂 Redis（最便宜的按量实例也要四十几块一个月）不值当。
 let counter = { day: '', total: 0, devices: new Map() };
+const BOOT_AT = new Date();
 
 function rollDay() {
   const day = beijingDay();
@@ -60,10 +63,24 @@ server.listen(PORT, '0.0.0.0', () => {
 async function handle(req, res) {
   // 健康检查：部署完先在浏览器打开这个地址，看到 {"ok":true} 就说明函数活了
   if (req.method === 'GET') {
+    // /diag 连打两次对比 boot 值：一样就是同一个实例（说明不慢在冷启动），
+    // 不一样就是每次请求都在起新容器 —— 那才叫冷启动慢。
+    if ((req.url || '').split('?')[0] === '/diag') {
+      return json(res, 200, {
+        boot: BOOT_AT.toISOString(),
+        uptime: Math.round(process.uptime()),
+        node: process.version,
+        model: realModel(),
+        day: beijingDay(),
+        total: rollDay().total,
+      });
+    }
     return json(res, 200, { ok: true, enabled: enabled() });
   }
 
   if (req.method !== 'POST') return fail(res, 405, '只接受 POST。');
+
+  const t0 = Date.now();
 
   if (!enabled()) return fail(res, 503, '试用通道已关闭，请在设置里填自己的 Key。');
   if (!process.env.SF_KEY) return fail(res, 503, '试用通道未配置。');
@@ -115,7 +132,12 @@ async function handle(req, res) {
     temperature: clamp(num(payload.temperature, 0.7), 0, 1.5),
   };
 
+  // 客户端本来会发 thinking:{type:"disabled"}，这里被清洗掉了，得补回来：
+  // DeepSeek 系列不开这个参数就会先思考十几秒再出字。
+  if (/deepseek/i.test(body.model)) body.enable_thinking = false;
+
   let upstream;
+  const t1 = Date.now();
   try {
     upstream = await fetch(UPSTREAM, {
       method: 'POST',
@@ -126,9 +148,12 @@ async function handle(req, res) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000),
     });
-  } catch {
+  } catch (err) {
+    console.error('upstream fetch failed', err && err.message, `after ${Date.now() - t1}ms`);
     return fail(res, 502, '试用通道连不上上游，稍后再试。');
   }
+
+  console.log(`timing upstream=${Date.now() - t1}ms total=${Date.now() - t0}ms model=${body.model} device=${device}`);
 
   // 失败一律换成本地文案：上游报错里带着平台名、余额、模型全名，
   // 原样透出去等于把「背后是谁」写在脸上。

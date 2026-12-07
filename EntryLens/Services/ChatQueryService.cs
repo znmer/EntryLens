@@ -86,8 +86,9 @@ public sealed class ChatQueryService : IQueryService
 
     private string RequireKey()
     {
-        // 本地模型放行：Ollama 不看 Authorization，逼用户填个假 Key 只是添堵
-        if (_settings.Provider.IsLocal)
+        // 本地模型放行：Ollama 不看 Authorization，逼用户填个假 Key 只是添堵；
+        // 试用通道同理，它的身份由服务端认，客户端本来就没有 Key
+        if (!_settings.Provider.NeedsKey)
             return "";
 
         var key = _settings.EffectiveApiKey;
@@ -376,7 +377,7 @@ public sealed class ChatQueryService : IQueryService
             retryThinking, retryMaxCompletionTokens, ct);
     }
 
-    private static async Task<HttpResponseMessage> SendAsync(
+    private async Task<HttpResponseMessage> SendAsync(
         string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, int maxTokens, bool thinking, bool maxCompletionTokens, CancellationToken ct)
     {
@@ -386,7 +387,7 @@ public sealed class ChatQueryService : IQueryService
         return await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 
-    private static HttpRequestMessage BuildRequest(
+    private HttpRequestMessage BuildRequest(
         string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, int maxTokens, bool thinking, bool maxCompletionTokens)
     {
@@ -418,6 +419,10 @@ public sealed class ChatQueryService : IQueryService
         // 本地模型没有 Key：不带 Authorization，免得某些网关把它当成无效凭据直接 401
         if (!string.IsNullOrWhiteSpace(apiKey))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+        // 试用通道按设备限流：不带这个头，所有人的额度会算在同一个「匿名设备」上
+        if (_settings.Provider.IsDemo && !string.IsNullOrWhiteSpace(_settings.DeviceId))
+            request.Headers.TryAddWithoutValidation("X-EL-Device", _settings.DeviceId);
 
         if (stream)
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));

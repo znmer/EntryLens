@@ -26,7 +26,9 @@ public sealed record ProviderPreset(
     bool LocalNoKey = false,
     // 有免费档时写一句说明（「GLM Flash 免费」这种），空串表示得自己充钱。
     // 界面上据此在服务商下拉里打「免费」标，并在没 Key 时优先推荐这几家。
-    string FreeTierNote = "")
+    string FreeTierNote = "",
+    // 走自己的中转（试用通道）：不用 Key，但也不是跑在本机，文案与超时都不同。
+    bool DemoChannel = false)
 {
     /// <summary>聊天的完整地址。</summary>
     public string ChatEndpoint => BaseUrl.TrimEnd('/') + "/chat/completions";
@@ -42,6 +44,12 @@ public sealed record ProviderPreset(
 
     /// <summary>有免费档：新用户不花钱就能把它跑起来。没 Key 时界面优先推荐这几家。</summary>
     public bool HasFreeTier => !string.IsNullOrWhiteSpace(FreeTierNote);
+
+    /// <summary>要不要用户自己填 Key。本机模型和内置试用通道都不用。</summary>
+    public bool NeedsKey => !LocalNoKey && !DemoChannel;
+
+    /// <summary>走内置试用通道：不用 Key，但请求要带设备标识。</summary>
+    public bool IsDemo => DemoChannel;
 }
 
 /// <summary>
@@ -70,6 +78,21 @@ public static class ProviderCatalog
 
     public static readonly IReadOnlyList<ProviderPreset> All = new ProviderPreset[]
     {
+        // ===== 内置试用 =====
+        // 不写明背后是谁：界面上只叫「快速试用」，模型只是个别名。
+        // 地址写在这里而不是配置里，用户点了就能用；要换域名得发版，这是刻意的。
+        new("trial", "快速试用（限时）",
+            "https://1553053251-e256bkxs7n.ap-guangzhou.tencentscf.com/v1",
+            "",
+            "",
+            "",
+            SupportsModelList: false, DisableThinking: false, PreferMaxCompletionTokens: false,
+            new[]
+            {
+                new ModelPreset("el-lite", "标准"),
+            },
+            DemoChannel: true),
+
         // ===== 国外 =====
         new("openai", "OpenAI",
             "https://api.openai.com/v1",

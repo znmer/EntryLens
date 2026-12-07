@@ -480,9 +480,9 @@ public sealed class CaptureCoordinator
 
         ShowNoticePopup("还差一步：选个模型",
             "EntryLens 需要一个模型来回答问题，现在还没配。\n\n" +
-            "· 没 Key：模型页顶部有「免费额度」，点名字去注册，领完粘回来。\n" +
-            "· 有 Key：选服务商、粘贴 Key，点「测试」确认。\n" +
-            "· 本机已有模型：选「Ollama（本机）」，不用 Key。");
+            "· 不想配置：模型页选「快速试用（限时）」，直接能用。\n" +
+            "· 有自己的 Key：选服务商、粘贴、点「测试」。\n" +
+            "· 都没有：模型页顶部「免费额度」里挑一家去注册。");
     }
 
     private void ShowNoticePopup(string source, string message)

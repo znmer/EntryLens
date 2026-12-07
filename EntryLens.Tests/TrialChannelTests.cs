@@ -1,0 +1,55 @@
+using System.Text;
+using EntryLens.Services;
+using Xunit;
+
+namespace EntryLens.Tests;
+
+/// <summary>
+/// 试用通道的联调测试。默认跳过——它要真的联网花额度，不能进 CI。
+/// 本地验证时：ENTRYLENS_LIVE=1 dotnet test --filter TrialChannel
+/// </summary>
+public class TrialChannelTests
+{
+    private static bool Live =>
+        Environment.GetEnvironmentVariable("ENTRYLENS_LIVE") == "1";
+
+    [Fact]
+    public async Task 试用通道能流式返回正文()
+    {
+        if (!Live) return;
+
+        var preset = ProviderCatalog.Find("trial");
+        var settings = new AppSettings
+        {
+            ProviderId = preset.Id,
+            ApiEndpoint = preset.ChatEndpoint,
+            TextModel = preset.Models[0].Id,
+            DeviceId = "test-runner",
+        };
+
+        var service = new ChatQueryService(settings);
+        var chunks = 0;
+        var text = new StringBuilder();
+
+        await foreach (var chunk in service.QueryStreamAsync("用一句话说明什么是递归"))
+        {
+            chunks++;
+            text.Append(chunk);
+        }
+
+        // 只收到一整块说明走成了非流式，界面就没有打字机效果了
+        Assert.True(chunks > 1, $"应分段返回，实际 {chunks} 段");
+        Assert.True(text.Length > 10, $"回答太短：{text}");
+    }
+
+    [Fact]
+    public void 试用通道不需要填Key()
+    {
+        var settings = new AppSettings { ProviderId = "trial", ApiEndpoint = "" };
+
+        Assert.True(settings.ReadyToQuery);
+        Assert.Equal("", settings.EffectiveApiKey);
+        Assert.True(settings.Provider.IsDemo);
+        Assert.False(settings.Provider.NeedsKey);
+    }
+}

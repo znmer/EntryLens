@@ -107,6 +107,12 @@ public sealed class AppSettings
     /// </summary>
     public string ProviderId { get; set; } = "deepseek";
 
+    /// <summary>
+    /// 本机标识，试用通道拿它做单设备限流。首次运行生成，删掉配置就等于换了台机器。
+    /// 不做硬件指纹：隐私上麻烦，而且真正的成本闸门是全局额度。
+    /// </summary>
+    public string DeviceId { get; set; } = "";
+
     /// <summary>聊天补全端点（OpenAI 兼容）。切厂商时由界面写入，自定义时用户手填。</summary>
     public string ApiEndpoint { get; set; } = "https://api.deepseek.com/chat/completions";
 
@@ -265,8 +271,9 @@ public sealed class AppSettings
     {
         get
         {
-            // 本地模型（Ollama）不认 Authorization，别去翻环境变量凑一个假 Key
-            if (Provider.IsLocal)
+            // 本地模型（Ollama）和试用通道都不认 Authorization，
+            // 别去翻环境变量凑一个假 Key
+            if (!Provider.NeedsKey)
                 return "";
 
             var key = KeyFor(ProviderId);
@@ -289,7 +296,7 @@ public sealed class AppSettings
     /// 不要在弹窗里甩一句「还没有填写 API Key」就结束，得把用户领到该去的地方。
     /// </summary>
     [JsonIgnore]
-    public bool ReadyToQuery => Provider.IsLocal || !string.IsNullOrWhiteSpace(EffectiveApiKey);
+    public bool ReadyToQuery => !Provider.NeedsKey || !string.IsNullOrWhiteSpace(EffectiveApiKey);
 
     /// <summary>热键的可读描述。</summary>
     [JsonIgnore]
@@ -373,6 +380,13 @@ public sealed class AppSettings
 
         CustomPrompt ??= "";
         MarkdownTheme ??= "";
+
+        // 试用通道要按设备限流，老配置里没有这个字段，补一个
+        if (string.IsNullOrEmpty(DeviceId))
+        {
+            DeviceId = Guid.NewGuid().ToString("N");
+            changed = true;
+        }
 
         // v3：接口从「一个地址」变成「厂商 + 模型」。老配置只有地址，靠地址反查认领厂商，
         // 认不出来就落到自定义——不能默认成 deepseek，否则别家的地址会被悄悄改掉。
