@@ -33,6 +33,19 @@ public enum AnswerLanguage
     English = 1,
 }
 
+/// <summary>回答详细度。只影响系统提示里的篇幅要求，不换模型。</summary>
+public enum AnswerStyle
+{
+    /// <summary>只给结论，一两句话。</summary>
+    Concise = 0,
+
+    /// <summary>先结论再补充（默认）。</summary>
+    Normal = 1,
+
+    /// <summary>给例子、边界情况、相关概念。</summary>
+    Detailed = 2,
+}
+
 /// <summary>界面主题。</summary>
 public enum ThemeMode
 {
@@ -120,6 +133,10 @@ public sealed class AppSettings
     /// <summary>回答语言。</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public AnswerLanguage AnswerLanguage { get; set; } = AnswerLanguage.Chinese;
+
+    /// <summary>回答详细度：简洁 / 标准 / 详细。接本地小模型时调成简洁最有用。</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public AnswerStyle AnswerStyle { get; set; } = AnswerStyle.Normal;
 
     /// <summary>
     /// 用户自定义的额外提示词，会追加到系统提示里（例如「优先给编程领域含义」）。

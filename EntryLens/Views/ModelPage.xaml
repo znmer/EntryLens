@@ -168,6 +168,26 @@
 
                     <Border Style="{StaticResource CardDivider}"/>
 
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="回答详细度" Style="{StaticResource SettingTitle}"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                               Hint="只改写法，不换模型。接本机小模型时选「简洁」最稳。"/>
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" x:Name="StyleBox" Width="150" Margin="16,0,0,0"
+                                  VerticalAlignment="Center" SelectionChanged="Style_Changed">
+                            <ComboBoxItem Content="简洁"/>
+                            <ComboBoxItem Content="标准"/>
+                            <ComboBoxItem Content="详细"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
                     <StackPanel Margin="16,14">
                         <TextBlock Text="额外提示词" Style="{StaticResource SettingTitle}"/>
                         <TextBox x:Name="CustomPromptBox" Height="96" Margin="0,8,0,0"

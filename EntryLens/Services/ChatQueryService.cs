@@ -24,7 +24,7 @@ public sealed class ChatQueryService : IQueryService
 
     /// <summary>缓存命名空间：厂商 / 模型 / 语言 / 自定义提示词任一变化都要换一套缓存。</summary>
     public string CacheNamespace =>
-        $"{_settings.ProviderId}:{_settings.TextModel}:{_settings.AnswerLanguage}:{_settings.CustomPrompt}";
+        $"{_settings.ProviderId}:{_settings.TextModel}:{_settings.AnswerLanguage}:{_settings.AnswerStyle}:{_settings.CustomPrompt}";
 
     private readonly AppSettings _settings;
 
@@ -540,6 +540,14 @@ public sealed class ChatQueryService : IQueryService
         sb.AppendLine(_settings.AnswerLanguage == AnswerLanguage.English
             ? "6. 全程用英文回答。"
             : "6. 全程用中文回答。");
+
+        // 篇幅档位：不同场景差别很大——查单词只想要一句话，查报错想要边界情况和例子
+        sb.AppendLine(_settings.AnswerStyle switch
+        {
+            AnswerStyle.Concise => "7. 篇幅要短：先给结论，最多再补一两句关键说明，不展开、不举例。",
+            AnswerStyle.Detailed => "7. 可以展开：给结论后补充原因、常见坑和一个小例子，但别写成长文。",
+            _ => "7. 篇幅适中：结论 + 必要说明，够用就行。",
+        });
 
         var custom = _settings.CustomPrompt?.Trim();
         if (!string.IsNullOrEmpty(custom))

@@ -435,6 +435,7 @@ public partial class ModelPage : UserControl
         MaxTokensBox.Text = _settings.MaxTokens.ToString();
 
         LanguageBox.SelectedIndex = _settings.AnswerLanguage == AnswerLanguage.English ? 1 : 0;
+        StyleBox.SelectedIndex = (int)_settings.AnswerStyle;
         CustomPromptBox.Text = _settings.CustomPrompt ?? string.Empty;
 
         _loading = false;
@@ -518,6 +519,20 @@ public partial class ModelPage : UserControl
 
         _settings.CustomPrompt = value;
         Commit(string.IsNullOrEmpty(value) ? "已清除额外提示词" : "提示词已更新");
+    }
+
+    private void Style_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        var value = (AnswerStyle)Math.Clamp(StyleBox.SelectedIndex, 0, 2);
+        if (value == _settings.AnswerStyle)
+            return;
+
+        // 换档要清缓存：同一句查询词在不同档位下答案不一样，不清会把旧篇幅直接返回
+        _settings.AnswerStyle = value;
+        Commit("回答详细度已切换");
     }
 
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
