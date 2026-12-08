@@ -85,7 +85,7 @@ EntryLens/
     GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序文件夹与数据文件夹
     PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭、流式输出、Markdown 主题与预览
     ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词、截图识别引擎（失焦保存）
-    DictionaryPage.*         词典：本地词库开关、词条数与路径、重新检测、打开目录
+    DictionaryPage.*         词典：选词库文件、开关、词条数与路径、更换/移除
     HotkeyPage.*             热键：键盘组合键、鼠标触发
     HistoryPage.*            历史：列表 + 搜索 + Markdown 详情 + 重查/复制/删除/清空
     HelpPage.*               帮助：四步上手、常见问题、关于
@@ -109,9 +109,8 @@ EntryLens/
     ProviderCatalog.cs       内置 16 家云端 + 本机 Ollama，每家常用模型；接口地址、Key 申请入口、参数习惯都在这里
     ChatQueryService.cs      OpenAI 兼容流式接口 + 系统提示词；参数被拒时按错误文本改一次重发
     CachedQueryService.cs    LRU 缓存装饰器
-    DictionaryQueryService.cs 内置/本地词典优先；命中时把来源写回 QueryContext
-    LocalDictionaryService.cs ECDICT 兼容词库查询（data\dict\stardict.db）、候选判定、Reload
-    BuiltInDictionary.cs / DictionaryBootstrapper.cs 内置 161 条术语；首次运行建库
+    DictionaryQueryService.cs 本地词典优先（装饰器）；命中时把来源写回 QueryContext
+    LocalDictionaryService.cs 查用户选的 ECDICT 词库（设置里的 DictionaryPath）、候选判定、Inspect 校验、Reload
     DictionaryStats.cs       --dictstat：按真实历史算候选率/命中率 + 漏词清单
     AppSettings.cs           config.json 读写 + 版本迁移（当前 ConfigVersion=3）
     AutoStartService.cs      HKCU Run 项目（旧值名 `TermQueryTool` 清理）

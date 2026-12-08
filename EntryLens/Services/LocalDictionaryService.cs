@@ -26,28 +26,19 @@ public sealed record DictionaryEntry(string Word, string? Phonetic, string Trans
 }
 
 /// <summary>
-/// 本地词典服务：查 ECDICT SQLite 词库（项目书 v1「本地词典拦截」）。
+/// 本地词典服务：查用户自己选的 ECDICT SQLite 词库。
 ///
-/// 设计成「可选增强」：词库文件不在时 <see cref="IsAvailable"/> 为 false，
-/// 上层自动跳过本地词典、直接走 AI，不影响主流程。
+/// 程序不自带词库。没选、选的文件不存在、或不是词库时 <see cref="IsAvailable"/> 为 false，
+/// 上层自动跳过本地词典、直接走 AI，主流程不受影响。
 /// </summary>
 public sealed class LocalDictionaryService
 {
-    /// <summary>词库文件名（ECDICT 官方 SQLite 版解压后即 stardict.db）。</summary>
-    private static readonly string[] CandidateFileNames =
-    [
-        "stardict.db",
-        "ecdict.db",
-        "ecdict-sqlite.db",
-    ];
+    private readonly AppSettings _settings;
 
     private string? _dbPath;
     private string _connectionString = "";
 
-    /// <summary>指定词库路径（测试用；正式流程一律自动查找）。</summary>
-    private readonly string? _forcedPath;
-
-    /// <summary>是否可用（词库文件存在）。</summary>
+    /// <summary>是否可用（用户选了词库且文件能打开）。</summary>
     public bool IsAvailable { get; private set; }
 
     /// <summary>实际使用的词库路径（便于排查）。</summary>
@@ -56,25 +47,19 @@ public sealed class LocalDictionaryService
     /// <summary>词库里的词条数（0 表示不可用；设置页显示用）。</summary>
     public int EntryCount { get; private set; }
 
-    public LocalDictionaryService()
+    public LocalDictionaryService(AppSettings settings)
     {
-        Reload();
-    }
-
-    /// <summary>测试用：直接指向某个词库文件，不走自动查找。</summary>
-    internal LocalDictionaryService(string dbPath)
-    {
-        _forcedPath = dbPath;
+        _settings = settings;
         Reload();
     }
 
     /// <summary>
-    /// 重新找一次词库并统计词条数。设置页点「重新检测」或换了词库文件后调用，
-    /// 不用重启程序。
+    /// 重新读一次设置里的词库路径并统计词条数。
+    /// 用户换了词库文件后调用，不用重启程序。
     /// </summary>
     public void Reload()
     {
-        _dbPath = _forcedPath ?? LocateDatabase();
+        _dbPath = Resolve(_settings.DictionaryPath);
         _connectionString = _dbPath is null
             ? string.Empty
             : new SqliteConnectionStringBuilder
@@ -106,34 +91,41 @@ public sealed class LocalDictionaryService
         }
     }
 
-    /// <summary>
-    /// 查找词库，按优先级：
-    /// 1. exe 同目录 dict/（便携模式，用户手动放的完整词库优先）
-    /// 2. 数据目录 dict/（默认程序目录\data\dict，程序自动建的内置词库）
-    /// 3. 开发机约定目录
-    /// </summary>
-    private static string? LocateDatabase()
+    /// <summary>设置里的路径 → 可用的词库文件路径；空或文件不存在返回 null。</summary>
+    private static string? Resolve(string? configured)
     {
-        var roots = new List<string>
-        {
-            Path.Combine(AppContext.BaseDirectory, "dict"),
-            Path.Combine(AppContext.BaseDirectory, "Dictionary"),
-            DictionaryBootstrapper.DefaultDirectory,
-            // 开发机约定目录（见 MEMORY.md 的 DevEnv 布局）
-            @"D:\DevEnv\05_DataAndBackup\dict",
-        };
+        if (string.IsNullOrWhiteSpace(configured))
+            return null;
 
-        foreach (var root in roots)
+        var path = configured.Trim();
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>
+    /// 检查一个文件是不是能用的词库，返回词条数；不是词库返回 null。
+    /// 用户点「选择词库文件」时用它当场校验，免得选错文件后一路降级到 AI 却看不出原因。
+    /// </summary>
+    public static int? Inspect(string path)
+    {
+        try
         {
-            foreach (var name in CandidateFileNames)
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
-                var path = Path.Combine(root, name);
-                if (File.Exists(path))
-                    return path;
-            }
-        }
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadOnly,
+            }.ToString());
+            connection.Open();
 
-        return null;
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM stardict";
+            var count = Convert.ToInt32(cmd.ExecuteScalar());
+
+            return count > 0 ? count : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

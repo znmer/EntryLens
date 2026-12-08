@@ -163,16 +163,6 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        // 首次运行自动建本地词库；建库失败不影响主流程（词典层会降级到 AI）
-        try
-        {
-            DictionaryBootstrapper.Ensure();
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "建本地词库失败，将只用 AI 查询");
-        }
-
         var services = new ServiceCollection();
         ConfigureServices(services);
         _provider = services.BuildServiceProvider();
@@ -1167,6 +1157,14 @@ public partial class App : Application
         {
             var dictionary = _provider!.GetRequiredService<LocalDictionaryService>();
             var settings = _provider!.GetRequiredService<AppSettings>();
+
+            if (!dictionary.IsAvailable)
+            {
+                Log.Warning("词典统计：还没选词库文件（设置 → 词典），无从统计");
+                LogService.Shutdown();
+                Shutdown();
+                return;
+            }
 
             var report = DictionaryStats.Collect(dictionary, settings.UseLocalDictionary);
             var path = DictionaryStats.Write(report, out var text);

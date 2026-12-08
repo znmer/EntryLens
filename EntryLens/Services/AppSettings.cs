@@ -192,9 +192,15 @@ public sealed class AppSettings
 
     /// <summary>
     /// 优先查本地词库（单词/短语命中就直接返回词条，不走模型）。
-    /// 关掉后所有查询都走模型，不想要「抢先答」的人可以关。
+    /// 默认关：程序不自带词库，用不用、用哪一本由用户自己决定。
     /// </summary>
-    public bool UseLocalDictionary { get; set; } = true;
+    public bool UseLocalDictionary { get; set; } = false;
+
+    /// <summary>
+    /// 用户选定的词库文件（SQLite，ECDICT 的 stardict.db 即可）。
+    /// 空字符串 = 还没选，词典功能不可用。
+    /// </summary>
+    public string DictionaryPath { get; set; } = "";
 
     // ===== 启动 =====
 

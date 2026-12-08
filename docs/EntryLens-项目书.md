@@ -87,7 +87,7 @@ L1 返回空字符串时，系统无法区分「用户真的没选中」和「�
 关键手段：
 
 1. **流式输出**：首字节即渲染，用户不盯空白等全文。
-2. **本地词典拦截**：单字/单词先查本地 SQLite 词库（内置 161 条高频术语，替换成 ECDICT 官方 `stardict.db` 即升级到 76 万条；1 ms 命中），命中即 0 延迟返回，未命中才调 AI。吃掉大部分术语请求。
+2. **本地词典拦截**：单字/单词先查用户自己选的 SQLite 词库（ECDICT 的 `stardict.db`；程序不自带词库，默认关闭），命中即 1 ms 返回，未命中才调 AI。
 3. **缓存**：本地 LRU 缓存热门术语；重复触发时取消在途请求。
 4. **模型约束**：解释类回答关 reasoning、`max_tokens` 200–300。
 
@@ -173,7 +173,7 @@ CaptureCoordinator（取词 → 查询 → 弹窗栈）
 | Markdown 渲染 | MdXaml 1.27（Markdown→FlowDocument）+ 自写 Typora CSS 解析 | — |
 | OCR | 微信 OCR（默认）/ RapidOCR（备选），统一 `ITextRecognizer` | 原计划四引擎；系统 OCR 与视觉模型实测不如微信 OCR，0.9.3 移除 |
 | AI 抽象 | 自写 `IQueryService` + 装饰器链 | 原计划 Microsoft.Extensions.AI，为省一个重包自写等价接口 |
-| 本地词典 | SQLite + 内置 161 条高频词条（表结构对齐 ECDICT，可自行替换 official `stardict.db` 升级到 76 万条） | 未打包完整 ECDICT（体积/许可） |
+| 本地词典 | SQLite（读用户自选的 ECDICT `stardict.db`，表结构对齐官方） | 程序不含词库，也不做下载器：跨领域混编的预设对任何单一用户都有一半用不上，命中反而破坏一致性 |
 | 打包更新 | Velopack 安装包（自动更新、增量下载）+ 绿色 zip 并存 | 内测阶段只有绿色包；1.1.1 起安装版为主 |
 
 ---
@@ -190,8 +190,8 @@ CaptureCoordinator（取词 → 查询 → 弹窗栈）
 
 ### v1
 - [x] L3 截屏框选 + OCR（默认微信 OCR，可自选引擎，失败有明确原因反馈）
-- [x] 本地词典拦截 — 内置 161 条术语自动建库（`data\dict\stardict.db`），
-      替换成 ECDICT 官方 `stardict.db`（同表结构）即升级到 76 万条
+- [x] 本地词典拦截 — 当时是内置 161 条术语自动建库（`data\dict\stardict.db`），
+      1.1.8 起改为用户自选 ECDICT `stardict.db`、默认关闭，程序不再附带词库
 - [x] LRU 缓存（`CachedQueryService` 装饰器 + MemoryCache）+ 取消在途请求
 - [x] 启动预建连（`SocketsHttpHandler` 连接池 + 启动预热请求）
 - [ ] 追问会话状态（与「不抢焦点」冲突：输入必须拿焦点，优先级下调）

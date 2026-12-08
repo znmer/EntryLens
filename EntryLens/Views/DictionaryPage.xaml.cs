@@ -1,15 +1,16 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using EntryLens.Services;
+using Microsoft.Win32;
 
 namespace EntryLens.Views;
 
 /// <summary>
-/// 词典页：本地词库的开关与状态。
-/// 开关是「有没有副作用」的典型——关掉后连查单词都要等模型，
-/// 所以关的时候给一行说明，开着的时候什么都不说。
+/// 词典页：选一本词库文件，再决定要不要用它。
+///
+/// 程序不自带词库，这一页就是唯一的入口——
+/// 没选文件时开关是禁用的，免得「开了却没生效」变成难查的问题。
 /// </summary>
 public partial class DictionaryPage : UserControl
 {
@@ -31,7 +32,8 @@ public partial class DictionaryPage : UserControl
     {
         _loading = true;
 
-        DictionarySwitch.IsChecked = _settings.UseLocalDictionary;
+        // 没词库时开关一律显示关闭：开着却没有词库，比关着更让人困惑
+        DictionarySwitch.IsChecked = _settings.UseLocalDictionary && _dictionary.IsAvailable;
         RefreshStatus();
 
         _loading = false;
@@ -40,18 +42,20 @@ public partial class DictionaryPage : UserControl
 
     private void RefreshStatus()
     {
-        if (!_dictionary.IsAvailable)
+        var available = _dictionary.IsAvailable;
+        DictionarySwitch.IsEnabled = available;
+
+        PickBtn.Content = available ? "更换…" : "选择词库文件…";
+        ClearBtn.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!available)
         {
-            StatusText.Text = "没找到词库文件";
-            PathText.Text = "查询会直接走模型";
+            StatusText.Text = "还没有选择词库";
+            PathText.Text = "选好之前，查询一律走模型";
             return;
         }
 
-        var count = _dictionary.EntryCount;
-        StatusText.Text = count > 1000
-            ? $"{count:N0} 条词条"
-            : $"内置词库，{count} 条词条";
-
+        StatusText.Text = $"{_dictionary.EntryCount:N0} 条词条";
         PathText.Text = _dictionary.DatabasePath ?? "";
         PathText.ToolTip = PathText.Text;
     }
@@ -61,6 +65,16 @@ public partial class DictionaryPage : UserControl
         if (_loading)
             return;
 
+        // 没选词库时开关是禁用的，这里再兜一次，防止状态被别的路径改回来
+        if (DictionarySwitch.IsChecked == true && !_dictionary.IsAvailable)
+        {
+            _loading = true;
+            DictionarySwitch.IsChecked = false;
+            _loading = false;
+            ShowHint("先选一本词库文件。");
+            return;
+        }
+
         _settings.UseLocalDictionary = DictionarySwitch.IsChecked == true;
         _settings.Save();
 
@@ -69,32 +83,62 @@ public partial class DictionaryPage : UserControl
     }
 
     private void UpdateOffHint()
-        => OffHint.Visibility = _settings.UseLocalDictionary ? Visibility.Collapsed : Visibility.Visible;
-
-    private void RescanBtn_Click(object sender, RoutedEventArgs e)
     {
-        _dictionary.Reload();
-        RefreshStatus();
+        if (_settings.UseLocalDictionary && _dictionary.IsAvailable)
+        {
+            OffHint.Visibility = Visibility.Collapsed;
+            return;
+        }
 
-        ShowHint(_dictionary.IsAvailable
-            ? $"已重新读取，{_dictionary.EntryCount} 条词条。"
-            : $"这个目录里没有 stardict.db：{AppPaths.Dictionary}");
+        OffHint.Text = _dictionary.IsAvailable
+            ? "已关闭：选中单词也走模型，回答更贴上下文，代价是要等一会儿。"
+            : "还没选词库，这一项目前没有作用。";
+
+        OffHint.Visibility = Visibility.Visible;
     }
 
-    private void OpenFolderBtn_Click(object sender, RoutedEventArgs e)
+    private void PickBtn_Click(object sender, RoutedEventArgs e)
     {
-        try
+        var dialog = new OpenFileDialog
         {
-            Directory.CreateDirectory(AppPaths.Dictionary);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.Dictionary}\"")
-            {
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
+            Title = "选择词库文件",
+            Filter = "词库文件 (*.db;*.sqlite;*.sqlite3)|*.db;*.sqlite;*.sqlite3|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var path = dialog.FileName;
+        var count = LocalDictionaryService.Inspect(path);
+
+        if (count is null)
         {
-            ShowHint($"打不开文件夹：{ex.Message}");
+            // 选错文件很常见（拿到的是 zip、或者只有 word 表），当场说清楚而不是静默降级
+            ShowHint("这个文件读不出来：不是 SQLite，或者里面没有 stardict 表。");
+            return;
         }
+
+        _settings.DictionaryPath = path;
+        _settings.UseLocalDictionary = true;
+        _settings.Save();
+
+        _dictionary.Reload();
+        Load();
+
+        ShowHint($"已选择，{count:N0} 条词条，下一条查询生效。");
+    }
+
+    private void ClearBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.DictionaryPath = "";
+        _settings.UseLocalDictionary = false;
+        _settings.Save();
+
+        _dictionary.Reload();
+        Load();
+
+        ShowHint("已移除，查询全部走模型。");
     }
 
     private void ShowHint(string message)

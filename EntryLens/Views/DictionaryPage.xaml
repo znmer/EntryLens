@@ -23,8 +23,8 @@
 
                     <TextBlock x:Name="OffHint" Margin="16,0,16,14"
                                Style="{StaticResource SettingDescription}"
-                               Visibility="Collapsed"
-                               Text="已关闭：选中单词也走模型，回答更贴上下文，代价是要等一会儿。"/>
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed"/>
 
                     <Border Style="{StaticResource CardDivider}"/>
 
@@ -41,10 +41,11 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0"
                                     VerticalAlignment="Center">
-                            <ui:Button Content="重新检测" Height="32" MinWidth="88"
-                                       Click="RescanBtn_Click"/>
-                            <ui:Button Content="打开词库目录" Height="32" MinWidth="112" Margin="8,0,0,0"
-                                       Click="OpenFolderBtn_Click"/>
+                            <ui:Button x:Name="PickBtn" Content="选择词库文件…" Height="32" MinWidth="112"
+                                       Click="PickBtn_Click"/>
+                            <ui:Button x:Name="ClearBtn" Content="移除" Height="32" MinWidth="64" Margin="8,0,0,0"
+                                       Visibility="Collapsed"
+                                       Click="ClearBtn_Click"/>
                         </StackPanel>
                     </Grid>
 
@@ -54,14 +55,14 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="换更大的词库" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
+            <TextBlock Text="词库从哪来" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel Margin="16,14">
                     <TextBlock TextWrapping="Wrap" FontSize="13"
-                               Text="把 ECDICT 的 stardict.db 放进上面的目录，点「重新检测」就会用它，不用重装。表结构和内置的一样，只是词条更多。"/>
+                               Text="程序不带词库，也没有下载入口。词库是 ECDICT 的 stardict.db：在 github.com/skywind3000/ECDICT 的 Releases 里下载 SQLite 版，解压后选那个文件就行。"/>
                     <TextBlock Margin="0,8,0,0" Style="{StaticResource SettingDescription}"
                                TextWrapping="Wrap"
-                               Text="自带词库只有常见技术术语，通用英文单词查不到。"/>
+                               Text="只认 stardict 表。换词库直接选另一个文件，读不了会当场告诉你。"/>
                 </StackPanel>
             </Border>
 
