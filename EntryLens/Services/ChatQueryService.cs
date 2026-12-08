@@ -127,7 +127,8 @@ public sealed class ChatQueryService : IQueryService
         }
     }
 
-    public IAsyncEnumerable<string> QueryStreamAsync(string text, CancellationToken ct = default)
+    public IAsyncEnumerable<string> QueryStreamAsync(
+        string text, QueryContext? context = null, CancellationToken ct = default)
         => StreamAsync(new[]
         {
             ChatTurn.System(BuildSystemPrompt()),

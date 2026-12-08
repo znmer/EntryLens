@@ -173,6 +173,7 @@ public partial class ResultPopupWindow : Window
         // 不清掉就会一次点击触发多次查询。
         RetryRequested = null;
         FollowUpRequested = null;
+        AskAiRequested = null;
 
         // 追问输入框复位：隐藏时保持窗口的 NOACTIVATE 状态，不要偷偷装回点外部关闭钩子
         _followUpMode = false;
@@ -632,6 +633,50 @@ public partial class ResultPopupWindow : Window
     public event Action<string>? FollowUpRequested;
 
     /// <summary>
+    /// 这一条答案是本地词库给的，用户想让模型结合语境再讲一遍。
+    /// 和「追问」共用顶栏同一个按钮位：答案从哪来，按钮就干哪件事。
+    /// </summary>
+    public event Action? AskAiRequested;
+
+    /// <summary>当前这条答案是谁给的（顶栏标签与按钮文字都按它切）。</summary>
+    private AnswerSource _answerSource = AnswerSource.Ai;
+
+    /// <summary>
+    /// 标明这条答案的来源：标签换成「AI」或「本地词典」，
+    /// 顶栏第一个按钮同时从「追问」变成「问问 AI」。
+    /// </summary>
+    internal void SetAnswerSource(AnswerSource source)
+    {
+        _answerSource = source;
+        var dict = source == AnswerSource.Dictionary;
+
+        SourceBadgeText.Text = dict ? "本地词典" : "AI";
+        SourceBadge.Visibility = Visibility.Visible;
+        SourceBadge.Background = dict
+            ? TryFindResource("El.PopupSourceBg") as Brush ?? Brushes.Transparent
+            : Brushes.Transparent;
+        SourceBadgeText.Foreground = TryFindResource(dict ? "El.PopupSourceFg" : "El.PopupMuted") as Brush
+                                     ?? SourceBadgeText.Foreground;
+        SourceBadge.ToolTip = dict ? "这条是本地词库里的词条，没有走模型" : "这条由模型生成";
+
+        FollowUpBtn.Content = dict ? "问问 AI" : "追问";
+        FollowUpBtn.MinWidth = dict ? 62 : 44;
+        FollowUpBtn.ToolTip = dict
+            ? "词条只有释义。让模型结合你选中的语境再解释一遍"
+            : "接着这个答案继续问（Enter 发送）";
+    }
+
+    /// <summary>新一轮查询开始：标签先收起来，等链路告诉我们答案是谁给的。</summary>
+    internal void HideAnswerSource()
+    {
+        _answerSource = AnswerSource.Ai;
+        SourceBadge.Visibility = Visibility.Collapsed;
+        FollowUpBtn.Content = "追问";
+        FollowUpBtn.MinWidth = 44;
+        FollowUpBtn.ToolTip = "接着这个答案继续问（Enter 发送）";
+    }
+
+    /// <summary>
     /// 这一层弹窗的对话：首条 user 是查询词，其后是助手回答与每次追问。
     /// 追问时整段发回模型，否则「它和 XX 有什么区别」这类问题模型不知道「它」是谁。
     /// </summary>
@@ -645,6 +690,13 @@ public partial class ResultPopupWindow : Window
 
     private void FollowUpBtn_Click(object sender, RoutedEventArgs e)
     {
+        // 词条答案没什么可追问的（它只有释义），这一下改成「换个说法让模型重答」
+        if (_answerSource == AnswerSource.Dictionary)
+        {
+            AskAiRequested?.Invoke();
+            return;
+        }
+
         // 出错提示态没有可追问的内容，按钮点了也没意义
         if (NoticeText.Visibility == Visibility.Visible)
             return;
@@ -982,6 +1034,8 @@ public partial class ResultPopupWindow : Window
         NoticeText.Text = string.Empty;
         LoadingText.Visibility = Visibility.Visible;
         QualityHint.Visibility = Visibility.Collapsed;
+
+        HideAnswerSource();
     }
 
     /// <summary>

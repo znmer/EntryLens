@@ -21,7 +21,6 @@ public sealed record DictionaryEntry(string Word, string? Phonetic, string Trans
         if (!string.IsNullOrWhiteSpace(Definition))
             sb.AppendLine().Append(Definition!.Trim());
 
-        sb.AppendLine().Append("—— 本地词典（ECDICT）");
         return sb.ToString();
     }
 }
@@ -42,19 +41,40 @@ public sealed class LocalDictionaryService
         "ecdict-sqlite.db",
     ];
 
-    private readonly string? _dbPath;
-    private readonly string _connectionString;
+    private string? _dbPath;
+    private string _connectionString = "";
+
+    /// <summary>指定词库路径（测试用；正式流程一律自动查找）。</summary>
+    private readonly string? _forcedPath;
 
     /// <summary>是否可用（词库文件存在）。</summary>
-    public bool IsAvailable { get; }
+    public bool IsAvailable { get; private set; }
 
     /// <summary>实际使用的词库路径（便于排查）。</summary>
     public string? DatabasePath => _dbPath;
 
+    /// <summary>词库里的词条数（0 表示不可用；设置页显示用）。</summary>
+    public int EntryCount { get; private set; }
+
     public LocalDictionaryService()
     {
-        _dbPath = LocateDatabase();
-        IsAvailable = _dbPath is not null;
+        Reload();
+    }
+
+    /// <summary>测试用：直接指向某个词库文件，不走自动查找。</summary>
+    internal LocalDictionaryService(string dbPath)
+    {
+        _forcedPath = dbPath;
+        Reload();
+    }
+
+    /// <summary>
+    /// 重新找一次词库并统计词条数。设置页点「重新检测」或换了词库文件后调用，
+    /// 不用重启程序。
+    /// </summary>
+    public void Reload()
+    {
+        _dbPath = _forcedPath ?? LocateDatabase();
         _connectionString = _dbPath is null
             ? string.Empty
             : new SqliteConnectionStringBuilder
@@ -63,6 +83,27 @@ public sealed class LocalDictionaryService
                 Mode = SqliteOpenMode.ReadOnly,
                 Cache = SqliteCacheMode.Shared,
             }.ToString();
+
+        IsAvailable = _dbPath is not null;
+        EntryCount = 0;
+
+        if (!IsAvailable)
+            return;
+
+        try
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM stardict";
+            EntryCount = Convert.ToInt32(cmd.ExecuteScalar());
+        }
+        catch
+        {
+            // 文件在但打不开/表结构不对：按不可用处理，上层自动降级到 AI
+            IsAvailable = false;
+        }
     }
 
     /// <summary>

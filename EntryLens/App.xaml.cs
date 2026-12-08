@@ -142,6 +142,7 @@ public partial class App : Application
         var isDiagnosticRun = e.Args.Any(a =>
             a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)
             || a.Equals("--uitest", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--dictstat", StringComparison.OrdinalIgnoreCase)
             || a.StartsWith("--perftest", StringComparison.OrdinalIgnoreCase));
 
         if (!isDiagnosticRun)
@@ -203,6 +204,14 @@ public partial class App : Application
                 mult = parsed;
 
             RunPerfTest(mult);
+            return;
+        }
+
+        // 词典统计：拿历史里真实问过的文本跑一遍本地词库，算候选率与命中率。
+        // 用法：EntryLens.exe --dictstat   报告写到数据目录的 dictstat.txt，同时进日志
+        if (e.Args.Any(a => a.Equals("--dictstat", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunDictionaryStats();
             return;
         }
 
@@ -356,13 +365,13 @@ public partial class App : Application
             mainWindow.Show();
             await Task.Delay(600);
 
-            foreach (var key in new[] { "general", "popup", "model", "hotkey", "history", "help" })
+            foreach (var key in new[] { "general", "popup", "model", "dict", "hotkey", "history", "help" })
             {
                 mainWindow.ShowPage(key);
                 await Task.Delay(200);
             }
 
-            Log.Information("自检·主窗口与六个页面：IsVisible={Visible}", mainWindow.IsVisible);
+            Log.Information("自检·主窗口与七个页面：IsVisible={Visible}", mainWindow.IsVisible);
             mainWindow.Close();
             await Task.Delay(200);
         }
@@ -666,11 +675,29 @@ public partial class App : Application
             await Task.Delay(350);
             RenderWindowToPng(popup, "uitest-popup-default.png");
 
+            // 词典命中形态：顶栏出现「本地词典」标签，第一个按钮变成「问问 AI」
+            try
+            {
+                popup.ClearAnswer();
+                popup.SetSource("putaway");
+                popup.SetAnswerSource(AnswerSource.Dictionary);
+                popup.AppendAnswer("**putaway**  /ˈpʊtəweɪ/\n\nn. 上架（把收货的商品放到储位）\n");
+                popup.FinishAnswer();
+                await Task.Delay(300);
+                RenderWindowToPng(popup, "uitest-popup-dictionary.png");
+                Log.Information("UI 自检·词典来源形态已渲染：uitest-popup-dictionary.png");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "UI 自检·词典来源形态渲染失败");
+            }
+
             // 同窗追问形态：追问接在原回答后面 + 输入框展开
             try
             {
                 popup.ClearAnswer();
                 popup.SetSource("backpressure");
+                popup.SetAnswerSource(AnswerSource.Ai);
                 popup.AppendAnswer("**背压**：下游处理不过来时，向上游传递压力，让它放慢生产速度。\n");
                 popup.FinishAnswer();
                 await Task.Delay(220);
@@ -810,6 +837,7 @@ public partial class App : Application
                     ("general", "uitest-page-general.png"),
                     ("popup",   "uitest-page-popup.png"),
                     ("model",   "uitest-page-model.png"),
+                    ("dict",    "uitest-page-dict.png"),
                     ("hotkey",  "uitest-page-hotkey.png"),
                     ("history", "uitest-page-history.png"),
                     ("help",    "uitest-page-help.png"),
@@ -1123,6 +1151,36 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error(ex, "性能自检失败");
+        }
+
+        LogService.Shutdown();
+        Shutdown();
+    }
+
+    /// <summary>
+    /// 词典统计：历史里的真实查询 → 候选判定 → 词库命中，给出命中率与漏词清单。
+    /// 不联网、不弹窗，跑完就退。
+    /// </summary>
+    private void RunDictionaryStats()
+    {
+        try
+        {
+            var dictionary = _provider!.GetRequiredService<LocalDictionaryService>();
+            var settings = _provider!.GetRequiredService<AppSettings>();
+
+            var report = DictionaryStats.Collect(dictionary, settings.UseLocalDictionary);
+            var path = DictionaryStats.Write(report, out var text);
+
+            Log.Information("========== 词典统计 ==========\n{Report}", text);
+
+            if (path is not null)
+                Log.Information("词典统计已写入：{Path}", path);
+            else
+                Log.Warning("词典统计文件写入失败（目录不可写？）");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "词典统计失败");
         }
 
         LogService.Shutdown();
@@ -1749,7 +1807,10 @@ public partial class App : Application
                 // 换厂商/模型/语言/提示词后自动切到新的缓存空间
                 () => chat.CacheNamespace);
 
-            chain = new DictionaryQueryService(sp.GetRequiredService<LocalDictionaryService>(), chain);
+            chain = new DictionaryQueryService(
+                sp.GetRequiredService<LocalDictionaryService>(),
+                sp.GetRequiredService<AppSettings>(),
+                chain);
 
             return chain;
         });
@@ -1762,6 +1823,7 @@ public partial class App : Application
         services.AddTransient<Views.GeneralPage>();
         services.AddTransient<Views.PopupPage>();
         services.AddTransient<Views.ModelPage>();
+        services.AddTransient<Views.DictionaryPage>();
         services.AddTransient<Views.HotkeyPage>();
         services.AddTransient<Views.HistoryPage>();
         services.AddTransient<Views.HelpPage>();

@@ -70,6 +70,13 @@
                         </StackPanel>
                     </ListBoxItem>
 
+                    <ListBoxItem Tag="dict">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Book24" FontSize="18"/>
+                            <TextBlock Text="词典" Style="{StaticResource NavItemText}"/>
+                        </StackPanel>
+                    </ListBoxItem>
+
                     <ListBoxItem Tag="hotkey">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Symbol="Keyboard24" FontSize="18"/>

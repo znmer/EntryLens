@@ -1,0 +1,70 @@
+<UserControl x:Class="EntryLens.Views.DictionaryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
+        <StackPanel>
+
+            <TextBlock Text="词典" Style="{StaticResource PageTitle}"/>
+
+            <TextBlock Text="本地词库" Style="{StaticResource GroupTitle}" Margin="2,12,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="优先查本地词库" Style="{StaticResource SettingTitle}"/>
+                        <ui:ToggleSwitch Grid.Column="1" x:Name="DictionarySwitch"
+                                         VerticalAlignment="Center" Margin="16,0,0,0"
+                                         Checked="Dictionary_Changed" Unchecked="Dictionary_Changed"/>
+                    </Grid>
+
+                    <TextBlock x:Name="OffHint" Margin="16,0,16,14"
+                               Style="{StaticResource SettingDescription}"
+                               Visibility="Collapsed"
+                               Text="已关闭：选中单词也走模型，回答更贴上下文，代价是要等一会儿。"/>
+
+                    <Border Style="{StaticResource CardDivider}"/>
+
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="StatusText" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock x:Name="PathText" Style="{StaticResource SettingDescription}"
+                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                       MaxWidth="480" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0"
+                                    VerticalAlignment="Center">
+                            <ui:Button Content="重新检测" Height="32" MinWidth="88"
+                                       Click="RescanBtn_Click"/>
+                            <ui:Button Content="打开词库目录" Height="32" MinWidth="112" Margin="8,0,0,0"
+                                       Click="OpenFolderBtn_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock x:Name="HintText" Margin="16,0,16,14"
+                               Style="{StaticResource SettingDescription}"
+                               Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="换更大的词库" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel Margin="16,14">
+                    <TextBlock TextWrapping="Wrap" FontSize="13"
+                               Text="把 ECDICT 的 stardict.db 放进上面的目录，点「重新检测」就会用它，不用重装。表结构和内置的一样，只是词条更多。"/>
+                    <TextBlock Margin="0,8,0,0" Style="{StaticResource SettingDescription}"
+                               TextWrapping="Wrap"
+                               Text="自带词库只有常见技术术语，通用英文单词查不到。"/>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

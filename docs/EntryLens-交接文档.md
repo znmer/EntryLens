@@ -81,10 +81,11 @@ EntryLens/
   App.xaml(.cs)              DI 装配、单实例、启动流程、弹窗预热、--selftest / --uitest / --perftest
                              App.xaml 里放全站排版资源（PageTitle / SettingsCard / NavItemStyle）
   MainWindow.xaml(.cs)       一体化外壳：左标签栏 + 右侧页面切换；主题/热键/鼠标钩子在这里应用
-  Views/                     六个内容页（Transient，由 MainWindow 缓存复用）
+  Views/                     七个内容页（Transient，由 MainWindow 缓存复用）
     GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序文件夹与数据文件夹
     PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭、流式输出、Markdown 主题与预览
     ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词、截图识别引擎（失焦保存）
+    DictionaryPage.*         词典：本地词库开关、词条数与路径、重新检测、打开目录
     HotkeyPage.*             热键：键盘组合键、鼠标触发
     HistoryPage.*            历史：列表 + 搜索 + Markdown 详情 + 重查/复制/删除/清空
     HelpPage.*               帮助：四步上手、常见问题、关于
@@ -104,11 +105,14 @@ EntryLens/
     HistoryService.cs        查询历史（SQLite，data\history.db，保留 500 条）
     ImageTextService.cs      截图 → 选定 OCR 引擎（不可用自动换另一个）
     Ocr/                     ITextRecognizer + WeChatOcr / RapidOcr + OcrOutcome
-    IQueryService.cs         查询接口（调用方只认它；实现链见下三行）
+    IQueryService.cs         查询接口（调用方只认它；实现链见下三行）+ QueryContext（来源/跳过词典）
     ProviderCatalog.cs       内置 16 家云端 + 本机 Ollama，每家常用模型；接口地址、Key 申请入口、参数习惯都在这里
     ChatQueryService.cs      OpenAI 兼容流式接口 + 系统提示词；参数被拒时按错误文本改一次重发
     CachedQueryService.cs    LRU 缓存装饰器
-    DictionaryQueryService.cs 内置/本地词典优先
+    DictionaryQueryService.cs 内置/本地词典优先；命中时把来源写回 QueryContext
+    LocalDictionaryService.cs ECDICT 兼容词库查询（data\dict\stardict.db）、候选判定、Reload
+    BuiltInDictionary.cs / DictionaryBootstrapper.cs 内置 161 条术语；首次运行建库
+    DictionaryStats.cs       --dictstat：按真实历史算候选率/命中率 + 漏词清单
     AppSettings.cs           config.json 读写 + 版本迁移（当前 ConfigVersion=3）
     AutoStartService.cs      HKCU Run 项目（旧值名 `TermQueryTool` 清理）
     TrayService.cs           托盘图标/菜单
@@ -198,7 +202,7 @@ EntryLens.exe --selftest
 
 # UI 自检：渲染 PNG 到 data\uitest\uitest-*.png，并验证
 #   截图窗 OS 级命中 + 模拟框选、弹窗定位、复制、诊断导出、
-#   弹窗栈 3→2→1→0、Alt 组合键捕获/注册、主窗口六页渲染、点击原文编辑、
+#   弹窗栈 3→2→1→0、Alt 组合键捕获/注册、主窗口七页渲染、点击原文编辑、
 #   分割线位置（应等于标签栏宽度）、分割条真实拖动（SendInput 模拟按下→拖动→松开）、
 #   历史页选中态（会选中第一条再截图）、点击弹窗外部应自动关闭
 EntryLens.exe --uitest

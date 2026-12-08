@@ -40,6 +40,7 @@ public sealed class CachedQueryService : IQueryService
 
     public async IAsyncEnumerable<string> QueryStreamAsync(
         string text,
+        QueryContext? context = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var key = BuildKey(text);
@@ -53,7 +54,7 @@ public sealed class CachedQueryService : IQueryService
         var builder = new StringBuilder();
         var cacheable = text.Length <= MaxCacheableChars;
 
-        await foreach (var chunk in _inner.QueryStreamAsync(text, ct).WithCancellation(ct))
+        await foreach (var chunk in _inner.QueryStreamAsync(text, context, ct).WithCancellation(ct))
         {
             if (cacheable)
                 builder.Append(chunk);

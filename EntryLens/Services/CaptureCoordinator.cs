@@ -280,9 +280,13 @@ public sealed class CaptureCoordinator
     /// <summary>执行查询并渲染，返回首字延迟（毫秒）。</summary>
     private async Task<long?> QueryAndShowAsync(
         string text, CancellationToken ct, bool lowQuality = false,
-        ResultPopupWindow? existingPopup = null, string sourceLabel = "")
+        ResultPopupWindow? existingPopup = null, string sourceLabel = "",
+        bool skipDictionary = false, bool recordHistory = true)
     {
         var sw = Stopwatch.StartNew();
+
+        // 这次是谁答的、要不要跳过词库，都挂在这个上下文里传给查询链
+        var context = new QueryContext { SkipDictionary = skipDictionary };
 
         // 前台进程名要在弹窗抢焦点之前取，否则拿到的就是自己
         var sourceApp = TextCapturePipeline.ForegroundProcessName();
@@ -296,6 +300,7 @@ public sealed class CaptureCoordinator
             popup = _popups.Create(text);
             popup.RetryRequested += retryText => _ = RunWithTextAsync(retryText, popup);
             popup.FollowUpRequested += question => _ = FollowUpAsync(popup, question);
+            popup.AskAiRequested += () => _ = AskAiAsync(popup);
             popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
 
             var anchor = _anchor ?? GetCursorScreenPosition();
@@ -332,7 +337,7 @@ public sealed class CaptureCoordinator
         // 结果就是「分段 400、重排 2」，答案近乎整块蹦出，看起来完全没有流式效果。
         await Task.Run(async () =>
         {
-            await foreach (var chunk in _query.QueryStreamAsync(text, ct))
+            await foreach (var chunk in _query.QueryStreamAsync(text, context, ct))
             {
                 if (popup.IsClosed)
                 {
@@ -347,6 +352,11 @@ public sealed class CaptureCoordinator
                 {
                     firstTokenMs = atMs;
                     Log.Information("首字延迟 {Ms}ms", atMs);
+
+                    // 来源在首段到达前就已由链路写好：同步一次标签，用户不用等答案说完
+                    _ = dispatcher.BeginInvoke(DispatcherPriority.Background,
+                        new Action(() => popup.SetAnswerSource(context.Source)));
+
                     _ = dispatcher.BeginInvoke(DispatcherPriority.Background,
                         new Action(() => SetStatus("正在生成回答…")));
                 }
@@ -377,7 +387,7 @@ public sealed class CaptureCoordinator
 
         // 历史：只记真正拿到内容的（取消/失败不留垃圾记录）。
         // 走后台线程，SQLite 写盘不占查询链路的收尾时间。
-        if (answer.Length > 0 && !ct.IsCancellationRequested)
+        if (recordHistory && answer.Length > 0 && !ct.IsCancellationRequested)
         {
             // 这一轮问答就是后续追问的上文
             popup.Conversation.Clear();
@@ -389,6 +399,40 @@ public sealed class CaptureCoordinator
         }
 
         return firstTokenMs;
+    }
+
+    /// <summary>
+    /// 本地词库命中的答案只有词条释义，太单薄：绕过词典让模型结合语境重答一遍。
+    /// 顶栏那个按钮在词典答案上就叫「问问 AI」，和「追问」同一个位置——
+    /// 答案从哪来，按钮就干哪件事，用户不用多学一个入口。
+    /// </summary>
+    public async Task AskAiAsync(ResultPopupWindow popup)
+    {
+        if (popup.IsClosed)
+            return;
+
+        var text = popup.SourceText.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        var ct = BeginNewRequest().Token;
+        _anchor = null;
+
+        Log.Information("词条答案改为模型重答：{Preview}", Preview(text));
+
+        try
+        {
+            await QueryAndShowAsync(text, ct, existingPopup: popup,
+                sourceLabel: "AskAi", skipDictionary: true, recordHistory: false);
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("已取消");
+        }
+        catch (Exception ex)
+        {
+            ReportError(ex);
+        }
     }
 
     /// <summary>

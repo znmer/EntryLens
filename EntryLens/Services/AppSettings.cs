@@ -188,6 +188,14 @@ public sealed class AppSettings
     /// <summary>查询页的 Markdown 风格：空字符串 = 内置默认（跟随界面深浅色），否则是主题 id。</summary>
     public string MarkdownTheme { get; set; } = "";
 
+    // ===== 词典 =====
+
+    /// <summary>
+    /// 优先查本地词库（单词/短语命中就直接返回词条，不走模型）。
+    /// 关掉后所有查询都走模型，不想要「抢先答」的人可以关。
+    /// </summary>
+    public bool UseLocalDictionary { get; set; } = true;
+
     // ===== 启动 =====
 
     /// <summary>开机自启动。</summary>

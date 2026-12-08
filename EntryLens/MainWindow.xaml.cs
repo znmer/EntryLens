@@ -171,6 +171,7 @@ public partial class MainWindow : FluentWindow
         {
             "popup" => _services.GetRequiredService<PopupPage>(),
             "model" => _services.GetRequiredService<ModelPage>(),
+            "dict" => _services.GetRequiredService<DictionaryPage>(),
             "hotkey" => _services.GetRequiredService<HotkeyPage>(),
             "history" => _services.GetRequiredService<HistoryPage>(),
             "help" => _services.GetRequiredService<HelpPage>(),

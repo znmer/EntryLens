@@ -73,6 +73,14 @@
                                    VerticalAlignment="Center" Margin="0,0,7,0"/>
                         <TextBlock Text="EntryLens" FontSize="12" Foreground="{DynamicResource El.PopupMuted}"
                                    VerticalAlignment="Center"/>
+                        <!-- 来源标签：AI / 本地词典。回答是谁给的，扫一眼就知道 -->
+                        <Border x:Name="SourceBadge" Margin="8,0,0,0" Padding="6,1"
+                                CornerRadius="7" BorderThickness="1" Visibility="Collapsed"
+                                BorderBrush="{DynamicResource El.PopupDivider}"
+                                Background="Transparent" VerticalAlignment="Center">
+                            <TextBlock x:Name="SourceBadgeText" FontSize="10.5"
+                                       Foreground="{DynamicResource El.PopupMuted}"/>
+                        </Border>
                     </StackPanel>
                 </Border>
 
