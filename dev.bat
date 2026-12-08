@@ -174,6 +174,7 @@ dir /b releases
 REM EntryLens-win-Setup.exe 是官方静默安装器，只给向导内嵌用，别挂到 Release 上
 REM （它不给选目录，跟向导并列会让用户点错）
 for %%f in ("releases\EntryLens-win-Setup.exe") do echo 内嵌源（官方安装器，勿上传）：%%~ff  %%~zf 字节
+for %%f in ("releases\EntryLens-win-Portable.zip") do echo 冗余便携包（与绿色包重复，勿上传）：%%~ff  %%~zf 字节
 if exist "releases\EntryLens-%VER%-Setup.exe" (
   for %%f in ("releases\EntryLens-%VER%-Setup.exe") do echo 安装包（旧命名）：%%~ff  %%~zf 字节
 )

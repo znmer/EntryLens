@@ -231,8 +231,8 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
 1. 改 `EntryLens/EntryLens.csproj` 的 `<Version>`；在 `CHANGELOG.md` 顶部加一节（`vpk` 会把这一节嵌进入口清单，所以别把整份 CHANGELOG 传给它）。
 2. `dev.bat build` → `publish\EntryLens.exe --selftest` → `--uitest` 全过。
 3. `dev.bat pack`：发布 + 组 `packstage\` + `vpk pack`，产物在 `releases\`：
-   - `EntryLens-win-Setup.exe`（官方静默安装器，约 150MB，**只作向导内嵌源，不上传**）
-   - `EntryLens-win-Portable.zip`（vpk 便携包，与绿色包重复，**不上传**）
+   - `EntryLens-win-Setup.exe`（安装包，约 150MB）
+   - `EntryLens-win-Portable.zip`（便携包）
    - `EntryLens-<版本>-full.nupkg` + `releases.win.json` + `assets.win.json`（自动更新靠这几个，**必须一起上传**）
    - 目录里留着上一版 nupkg 时，`vpk` 会自动生成 `-delta.nupkg`（实测 1.1.0→1.1.1 只 409KB）。重打同一个版本号会报错，先删 `releases\` 或升版本。
 4. 想给安装加「选目录」这一步：`dev.bat wizard`。它把 `releases\EntryLens-win-Setup.exe` 拷进 `EntryLens.Setup\embed\`，编译 net48 向导，产出 `dist\EntryLens-Setup.exe`（约 158MB，和官方安装包差不多大，因为内嵌了同一个包）。
@@ -244,11 +244,12 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - 桌面快捷方式：Velopack 没有关掉它的参数（`Setup.exe` 只认 `--silent/-v/-l/-t`），所以安装时它一定会建。向导的做法是装完之后按勾选**补建或删除** `桌面\EntryLens.lnk`，补建走 `WScript.Shell` COM（`Type.GetTypeFromProgID` + 反射，net48 别用 dynamic）。
 5. 本地 `git commit`；上传 Release：
    - `git push`（`github.com:443` 时好时坏，不行走 Git Data API）。
-   - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上（后两个传完要删）。
+   - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。
    - **只传 zip 不传 nupkg，自动更新就查不到。** 客户端靠 `releases.win.json` 找包。
    - 更省事的替代：`gh release create vX.Y.Z --notes-file dist\RELEASE-X.Y.Z.md <6 个资产>`，然后 `gh release upload vX.Y.Z dist\EntryLens-Setup.exe`。`vpk upload github` 的退出码和实际结果会不一致（显示 failed 但 Release 成功），事后用 `gh release view --json assets` 核对。
    - **`releases\EntryLens-win-Setup.exe` 不要上传**。它是 Velopack 的官方静默安装器，只作为向导的 `embed\` 内嵌源（`vpk pack` 一定会生成，删不掉）。它不给选目录，一旦和 `EntryLens-Setup.exe` 并列挂在 Release 上，用户点错就直接装进 `%LocalAppData%`，以为是「安装位置没得选」。1.1.7 踩过一次，v1.1.7 的那个资产已删。
-   - 上传清单（除 `EntryLens-win-Setup.exe`、`EntryLens-win-Portable.zip` 外全传）：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`。`vpk upload github` 会把 Setup 和 Portable 一起挂上，用完记得 `gh release delete-asset` 删掉这两个。
+   - `EntryLens-win-Portable.zip` 同样不上传：vpk 生成的便携包，内容和我们的绿色包重复，白占 149MB 的下载页位置。
+   - 上传清单固定 7 个：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`。用 `vpk upload github` 会自动带上那两个，事后必须 `gh release delete-asset` 删掉。
 6. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
 
 ### 更新链路怎么自测（不发 Release）
