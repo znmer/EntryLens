@@ -14,8 +14,8 @@
 //   SF_KEY        硅基流动的 Key
 //   REAL_MODEL    真实模型，默认 deepseek-ai/DeepSeek-V4-Flash
 //   ENABLED       填 "false" 关闭通道；不填视为开启
-//   DAILY_TOTAL   全局每天最多调用次数，默认 200
-//   DAILY_DEVICE  单设备每天上限，默认 40
+//   DAILY_TOTAL   全局每天最多调用次数，默认 150
+//   DAILY_DEVICE  单设备每天上限，默认 25
 
 'use strict';
 
@@ -25,10 +25,12 @@ const PORT = Number(process.env.PORT) || 9000;
 const ALIAS = 'el-lite';
 const UPSTREAM = 'https://api.siliconflow.cn/v1/chat/completions';
 // 划词查询是「解释一句、提取一句」的短任务，要的是首字快。
-// DeepSeek-V4-Flash 是推理模型，实测比这个慢三倍还多，所以默认不用它。
-const DEFAULT_MODEL = 'Qwen/Qwen3-30B-A3B-Instruct-2507';
-const DEFAULT_TOTAL = 200;
-const DEFAULT_DEVICE = 40;
+// DeepSeek-V4-Flash 默认开思考（上游默认 enable_thinking=true，先想十几秒再出字），
+// 下面补了 enable_thinking:false 把它按到非思考模式，首字才回到几百毫秒。
+// 换回 Qwen3-30B-A3B-Instruct 只需要改 REAL_MODEL 环境变量，代码不用动。
+const DEFAULT_MODEL = 'deepseek-ai/DeepSeek-V4-Flash';
+const DEFAULT_TOTAL = 150;
+const DEFAULT_DEVICE = 25;
 const MAX_TOKENS_CAP = 800;
 const MAX_MESSAGES = 6;
 const MAX_CHARS = 3000;
@@ -139,7 +141,8 @@ async function handle(req, res) {
   };
 
   // 客户端本来会发 thinking:{type:"disabled"}，这里被清洗掉了，得补回来：
-  // DeepSeek 系列不开这个参数就会先思考十几秒再出字。
+  // 硅基流动的字段叫 enable_thinking（不是 DeepSeek 原厂那个 thinking 对象），
+  // 不开成 false 就会先想十几秒才出第一个字。
   if (/deepseek/i.test(body.model)) body.enable_thinking = false;
 
   let upstream;
@@ -250,6 +253,11 @@ function maskLines(text) {
       try {
         const obj = JSON.parse(raw);
         if (obj && obj.model) obj.model = ALIAS;
+        // 万一上游不认 enable_thinking 又自己开了思考，reasoning_content 会被
+        // 客户端的兜底逻辑当成正文显示出来 —— 用户会看到一段内心独白。
+        // 这里直接摘掉，只放正文过去。
+        const delta = obj && obj.choices && obj.choices[0] && obj.choices[0].delta;
+        if (delta && delta.reasoning_content) delete delta.reasoning_content;
         return `data: ${JSON.stringify(obj)}`;
       } catch {
         return line;

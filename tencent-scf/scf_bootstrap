@@ -1,0 +1,10 @@
+#!/bin/bash
+export PORT=9000
+for v in 24 22 20 18 16; do
+  if [ -x "/var/lang/node$v/bin/node" ]; then
+    echo "[boot] use node$v $(/var/lang/node$v/bin/node -v)"
+    exec "/var/lang/node$v/bin/node" ./index.js
+  fi
+done
+echo "[boot] no suitable node"
+exit 1
