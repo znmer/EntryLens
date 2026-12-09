@@ -163,7 +163,7 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
     - 以后再加重启/隐藏启动分支（例如 `--tray` 参数），同样要先 EnsureHandle，别依赖 `Show()`。
     - 用户层排查：托盘图标在、快捷键没反应、点一下图标就好 —— 就是这条。
 
-12. **小问号提示 `Views/Controls/HintMark`**（0.11.9）：12px 细描边圆片，`Hint="…"` 传说明文字，点一下在下方弹出一行灰字，点别处自动收起。两个坑都跟 `Popup StaysOpen=False` 有关：
+12. **小问号提示 `Views/Controls/HintMark`**（0.11.9）：12px 细描边圆片，`Hint="…"` 传说明文字，点一下在下方弹出一行灰字，点别处自动收起。**凡是解释性信息都往这里塞，正文只留一句结论**（体积、耗时、来源、替代操作，判断标准「删掉这句用户会不会做错操作」）。两个坑都跟 `Popup StaysOpen=False` 有关：
     - 点击**必须挂 `MouseLeftButtonUp`**。挂在 `MouseDown` 时，弹层会在同一次点击「松手」时被关掉，体验变成「按住才显示」。
     - 反过来挂 `MouseUp` 又会「关不上」：弹层开着时点问号，它会先被判定为点外面而关闭，紧接着这个 MouseUp 又把它打开。用 `Closed` 时间戳（250ms）挡掉这一下，同一次点击只当「关闭」处理。
 
@@ -185,7 +185,7 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
 | `ImageRecognition` | `WeChatOcr` | `WeChatOcr` / `RapidOcr` |
 | `PopupWidth` / `PopupHeight` | 460 / 330 | 弹窗尺寸（拖右下角自动记忆） |
 | `PopupZoom` | 110 | 弹窗正文缩放百分比（小95/标准110/大130/特大155） |
-| `ClickOutsideToClose` | true | 点查询页外面是否自动关闭（false 时只能点 ✕） |
+| `ClickOutsideToClose` | false | 点查询页外面是否自动关闭（false 时点 ✕ 或再按热键；划词时手一动就点空，所以默认关） |
 | `StreamOutput` | true | 回答边生成边显示；false = 生成完一次性显示 |
 | `MarkdownTheme` | "" | Markdown 主题 id（Typora css 文件名）；空 = 内置默认，跟随深浅色 |
 | `Theme` | `System` | 界面主题：`System` / `Light` / `Dark` |
