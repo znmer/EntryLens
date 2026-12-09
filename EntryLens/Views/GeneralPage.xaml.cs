@@ -58,6 +58,7 @@ public partial class GeneralPage : UserControl
 
         AutoUpdateSwitch.IsChecked = true;
         UpdateButton.Content = "检查更新";
+        ManualDownloadBtn.Visibility = Visibility.Collapsed;
         SetStatus("已是最新版本");
     }
 
@@ -71,9 +72,13 @@ public partial class GeneralPage : UserControl
 
         if (!_updates.Update.CanUpdate)
         {
-            // 绿色包没有 Update.exe，整块更新都没有意义（版本号在「帮助」页能看到）
-            UpdateGroupTitle.Visibility = Visibility.Collapsed;
-            UpdateCard.Visibility = Visibility.Collapsed;
+            // 绿色包没有 Update.exe，「自动更新」这一行摆着也开不了，撤掉；
+            // 但整块别藏——藏了会让人以为功能没了（作者自己就找过）。
+            AutoUpdateRow.Visibility = Visibility.Collapsed;
+            UpdateDivider.Visibility = Visibility.Collapsed;
+            UpdateButton.Visibility = Visibility.Collapsed;
+            ManualDownloadBtn.Visibility = Visibility.Visible;
+            SetStatus($"v{_updates.Update.CurrentVersion} · 绿色包不参与自动更新，装安装版后可用");
             return;
         }
 

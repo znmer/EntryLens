@@ -182,8 +182,11 @@ public sealed class AppSettings
     /// </summary>
     public int PopupZoom { get; set; } = 110;
 
-    /// <summary>点击弹窗外面任意位置时自动关闭（关掉后只能用右上角 ✕ 关）。</summary>
-    public bool ClickOutsideToClose { get; set; } = true;
+    /// <summary>
+    /// 点击弹窗外面任意位置时自动关闭。默认关：
+    /// 划词时手一动就点空，答案跟着消失，比挡住视线更烦。要关就点右上角 ✕ 或再按一次热键。
+    /// </summary>
+    public bool ClickOutsideToClose { get; set; }
 
     /// <summary>
     /// 边生成边显示（流式）。关掉后等整段回答生成完再一次性显示，

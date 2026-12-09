@@ -1,7 +1,8 @@
 <UserControl x:Class="EntryLens.Views.DictionaryPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:EntryLens.Views.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
         <StackPanel>
 
@@ -70,11 +71,15 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0">
-                            <TextBlock x:Name="DownloadTitle" Style="{StaticResource SettingTitle}"
-                                       Text="一键下载并装好"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="DownloadTitle" Style="{StaticResource SettingTitle}"
+                                           Text="一键下载并装好"/>
+                                <controls:HintMark Margin="6,0,0,0"
+                                                  Hint="解压后占 0.8 GB 磁盘。文件来自 GitHub，国内可能偏慢，失败了下一次或重试就好。"/>
+                            </StackPanel>
                             <TextBlock x:Name="DownloadDesc" Style="{StaticResource SettingDescription}"
                                        TextWrapping="Wrap"
-                                       Text="下载完成后自动启用。约 207 MB，解压后占 0.8 GB 磁盘；文件来自 GitHub，国内可能偏慢，失败了重试一次就好。"/>
+                                       Text="下载完成后自动启用，约 207 MB。"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button x:Name="DownloadBtn" Content="下载词库" Height="32" MinWidth="96"
@@ -97,11 +102,12 @@
             <TextBlock Text="词库从哪来" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel Margin="16,14">
-                    <TextBlock TextWrapping="Wrap" FontSize="13"
-                               Text="内置下载项是 ECDICT 的 stardict.db（MIT 许可，可以合法分发）。也可以自己去 github.com/skywind3000/ECDICT 的 Releases 下 SQLite 版，解压后用上面的「选择词库文件」指过去。"/>
-                    <TextBlock Margin="0,8,0,0" Style="{StaticResource SettingDescription}"
-                               TextWrapping="Wrap"
-                               Text="只认 stardict 表。换词库直接选另一个文件，读不了会当场告诉你。"/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="内置的是 ECDICT（MIT 许可，可合法分发）。" FontSize="13"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <controls:HintMark Margin="6,0,0,0"
+                                          Hint="也可以自己去 github.com/skywind3000/ECDICT 的 Releases 下 SQLite 版，解压后用上面的「选择词库文件」指过去。只认 stardict 表，读不了会当场告诉你。"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
