@@ -642,7 +642,8 @@ public sealed class ChatQueryService : IQueryService
     private string BuildFollowUpSystemPrompt()
     {
         var sb = new StringBuilder(BuildSystemPrompt());
-        sb.AppendLine("7. 这是同一个弹窗里的追问：用户已经看过上面的回答，直接接着答；" +
+        // 编号接着 BuildSystemPrompt 往下排（那边最后一条是篇幅档位 7）
+        sb.AppendLine("8. 这是同一个弹窗里的追问：用户已经看过上面的回答，直接接着答；" +
                       "不要再重复解释被查的词，也不要重新自我介绍。");
         return sb.ToString();
     }
