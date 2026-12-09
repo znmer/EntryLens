@@ -914,6 +914,9 @@ public partial class App : Application
                     // 这里摆成安装版的样子，否则回归图永远看不到这一块
                     if (key == "general" && main.PageHost.Content is Views.GeneralPage generalPage)
                     {
+                        // 先留一张绿色包的真身：更新组不能整块消失，得能看到「装安装版后可用」
+                        RenderWindowToPng(main, file.Replace(".png", "-portable.png"));
+
                         generalPage.ShowUpdateSectionForTest();
 
                         // 刚从 Collapsed 变可见，开关的视觉状态要等一轮布局才跟得上
