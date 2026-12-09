@@ -7,7 +7,13 @@
 
             <TextBlock Text="词典" Style="{StaticResource PageTitle}"/>
 
-            <TextBlock Text="本地词库" Style="{StaticResource GroupTitle}" Margin="2,12,0,8"/>
+            <!-- 能力边界要先说清楚：选中的是中文或整句时，查词库不会有结果 -->
+            <TextBlock x:Name="EnglishOnlyHint" Margin="2,6,0,0"
+                       Style="{StaticResource SettingDescription}"
+                       TextWrapping="Wrap"
+                       Text="目前只支持英文单词。中文、整句、代码交给模型更合适。"/>
+
+            <TextBlock Text="本地词库" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
                     <Grid Margin="16,14">
@@ -55,11 +61,44 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="下载词库" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel Margin="16,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock x:Name="DownloadTitle" Style="{StaticResource SettingTitle}"
+                                       Text="一键下载并装好"/>
+                            <TextBlock x:Name="DownloadDesc" Style="{StaticResource SettingDescription}"
+                                       TextWrapping="Wrap"
+                                       Text="下载完成后自动启用。约 207 MB，解压后占 0.8 GB 磁盘；文件来自 GitHub，国内可能偏慢，失败了重试一次就好。"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:Button x:Name="DownloadBtn" Content="下载词库" Height="32" MinWidth="96"
+                                       Click="DownloadBtn_Click"/>
+                            <ui:Button x:Name="CancelBtn" Content="取消" Height="32" MinWidth="64"
+                                       Margin="8,0,0,0" Visibility="Collapsed"
+                                       Click="CancelBtn_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                        <ProgressBar x:Name="DownloadBar" Height="6" Minimum="0" Maximum="100"
+                                     IsIndeterminate="False"/>
+                        <TextBlock x:Name="ProgressText" Margin="0,6,0,0"
+                                   Style="{StaticResource SettingDescription}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="词库从哪来" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel Margin="16,14">
                     <TextBlock TextWrapping="Wrap" FontSize="13"
-                               Text="程序不带词库，也没有下载入口。词库是 ECDICT 的 stardict.db：在 github.com/skywind3000/ECDICT 的 Releases 里下载 SQLite 版，解压后选那个文件就行。"/>
+                               Text="内置下载项是 ECDICT 的 stardict.db（MIT 许可，可以合法分发）。也可以自己去 github.com/skywind3000/ECDICT 的 Releases 下 SQLite 版，解压后用上面的「选择词库文件」指过去。"/>
                     <TextBlock Margin="0,8,0,0" Style="{StaticResource SettingDescription}"
                                TextWrapping="Wrap"
                                Text="只认 stardict 表。换词库直接选另一个文件，读不了会当场告诉你。"/>

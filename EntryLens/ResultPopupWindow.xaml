@@ -50,6 +50,7 @@
                 <RowDefinition Height="34"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
@@ -73,14 +74,26 @@
                                    VerticalAlignment="Center" Margin="0,0,7,0"/>
                         <TextBlock Text="EntryLens" FontSize="12" Foreground="{DynamicResource El.PopupMuted}"
                                    VerticalAlignment="Center"/>
-                        <!-- 来源标签：AI / 本地词典。回答是谁给的，扫一眼就知道 -->
-                        <Border x:Name="SourceBadge" Margin="8,0,0,0" Padding="6,1"
-                                CornerRadius="7" BorderThickness="1" Visibility="Collapsed"
-                                BorderBrush="{DynamicResource El.PopupDivider}"
-                                Background="Transparent" VerticalAlignment="Center">
-                            <TextBlock x:Name="SourceBadgeText" FontSize="10.5"
+
+                        <!-- 设置：不写「设置」两个字，一个齿轮够用；点了直接把主窗口摆到对应页 -->
+                        <Button x:Name="SettingsBtn" Style="{StaticResource TitleButton}"
+                                Width="22" Height="22" Padding="0" Margin="6,0,0,0"
+                                ToolTip="打开设置" Click="SettingsBtn_Click">
+                            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="12"
                                        Foreground="{DynamicResource El.PopupMuted}"/>
-                        </Border>
+                        </Button>
+
+                        <!-- 来源图标：感叹号 = 模型生成（点开是免责声明），问号 = 本地词条（点开说清是什么） -->
+                        <Button x:Name="SourceInfoBtn" Style="{StaticResource TitleButton}"
+                                Width="22" Height="22" Padding="0" Margin="2,0,0,0"
+                                Visibility="Collapsed" Click="SourceInfoBtn_Click">
+                            <Grid Width="15" Height="15">
+                                <Ellipse Stroke="{DynamicResource El.PopupMuted}" StrokeThickness="1.1"/>
+                                <TextBlock x:Name="SourceInfoGlyph" Text="!" FontSize="9.5"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource El.PopupMuted}"/>
+                            </Grid>
+                        </Button>
                     </StackPanel>
                 </Border>
 
@@ -103,8 +116,17 @@
                         Background="{DynamicResource El.PopupDivider}" IsHitTestVisible="False"/>
             </Grid>
 
+            <!-- ===== 来源说明 / 免责声明（点顶栏的圈形图标展开，默认收起） ===== -->
+            <Border x:Name="SourceNote" Grid.Row="1" Visibility="Collapsed"
+                    Background="{DynamicResource El.PopupSourceBg}" CornerRadius="6"
+                    Padding="10,7" Margin="12,8,12,0">
+                <TextBlock x:Name="SourceNoteText" TextWrapping="Wrap" FontSize="12"
+                           LineHeight="18"
+                           Foreground="{DynamicResource El.PopupSourceFg}"/>
+            </Border>
+
             <!-- ===== 原文回显区（点击即可切换为编辑框，省一个「编辑」按钮） ===== -->
-            <Border x:Name="SourceBox" Grid.Row="1" Background="{DynamicResource El.PopupSourceBg}" CornerRadius="6"
+            <Border x:Name="SourceBox" Grid.Row="2" Background="{DynamicResource El.PopupSourceBg}" CornerRadius="6"
                     Padding="10,8" Margin="12,10,12,6"
                     Cursor="IBeam" ToolTip="点击可修改识别到的文字并重新查询"
                     MouseLeftButtonUp="SourceBox_MouseLeftButtonUp">
@@ -121,7 +143,7 @@
             </Border>
 
             <!-- ===== 识别质量提示（仅 OCR 疑似乱码时显示） ===== -->
-            <Border Grid.Row="2" x:Name="QualityHint" Visibility="Collapsed"
+            <Border Grid.Row="3" x:Name="QualityHint" Visibility="Collapsed"
                     Background="#FFF6E5" BorderBrush="#F0D08A" BorderThickness="1"
                     CornerRadius="6" Padding="10,7" Margin="12,0,12,6">
                 <TextBlock x:Name="QualityHintText" TextWrapping="Wrap" FontSize="12"
@@ -130,7 +152,7 @@
             </Border>
 
             <!-- ===== 回答区：Markdown 渲染（流式追加，去抖重排） ===== -->
-            <Grid Grid.Row="3" Margin="0,2,0,6">
+            <Grid Grid.Row="4" Margin="0,2,0,6">
                 <!-- 字体/字号/颜色由 MarkdownThemeApplier 在运行时套（见 ResultPopupWindow.xaml.cs） -->
                 <mdx:MarkdownScrollViewer x:Name="AnswerViewer"
                                           Margin="10,0,8,0"
@@ -169,7 +191,7 @@
             </Grid>
 
             <!-- ===== 追问输入（默认收起，点顶栏「追问」才出现；输入期间临时拿焦点） ===== -->
-            <Border x:Name="FollowUpBar" Grid.Row="4" Visibility="Collapsed"
+            <Border x:Name="FollowUpBar" Grid.Row="5" Visibility="Collapsed"
                     Background="{DynamicResource El.PopupSourceBg}" CornerRadius="6"
                     Padding="10,4,6,4" Margin="12,0,12,10">
                 <Grid>

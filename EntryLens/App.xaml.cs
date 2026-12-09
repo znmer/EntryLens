@@ -685,6 +685,14 @@ public partial class App : Application
                 await Task.Delay(300);
                 RenderWindowToPng(popup, "uitest-popup-dictionary.png");
                 Log.Information("UI 自检·词典来源形态已渲染：uitest-popup-dictionary.png");
+
+                // 展开说明：问号点开是「当前为词典搜索结果」，感叹号点开是免责声明。
+                // 这两句是免责声明的落点，必须亲眼看过排版有没有挤到正文。
+                popup.ToggleSourceNoteForTest();
+                await Task.Delay(260);
+                RenderWindowToPng(popup, "uitest-popup-note-dictionary.png");
+                popup.ToggleSourceNoteForTest();
+                Log.Information("UI 自检·词典说明面板已渲染：uitest-popup-note-dictionary.png");
             }
             catch (Exception ex)
             {
@@ -697,6 +705,13 @@ public partial class App : Application
                 popup.ClearAnswer();
                 popup.SetSource("backpressure");
                 popup.SetAnswerSource(AnswerSource.Ai);
+
+                // AI 形态的说明面板（免责声明）：和词典那条不是同一句话，得单独看一张
+                popup.ToggleSourceNoteForTest();
+                await Task.Delay(200);
+                RenderWindowToPng(popup, "uitest-popup-note-ai.png");
+                popup.ToggleSourceNoteForTest();
+
                 popup.AppendAnswer("**背压**：下游处理不过来时，向上游传递压力，让它放慢生产速度。\n");
                 popup.FinishAnswer();
                 await Task.Delay(220);

@@ -174,6 +174,10 @@ public partial class ResultPopupWindow : Window
         RetryRequested = null;
         FollowUpRequested = null;
         AskAiRequested = null;
+        SettingsRequested = null;
+
+        // 上一次展开过的说明还留着，换成这一条查询的前提就错了
+        SourceNote.Visibility = Visibility.Collapsed;
 
         // 追问输入框复位：隐藏时保持窗口的 NOACTIVATE 状态，不要偷偷装回点外部关闭钩子
         _followUpMode = false;
@@ -638,11 +642,19 @@ public partial class ResultPopupWindow : Window
     /// </summary>
     public event Action? AskAiRequested;
 
-    /// <summary>当前这条答案是谁给的（顶栏标签与按钮文字都按它切）。</summary>
+    /// <summary>当前这条答案是谁给的（顶栏图标与按钮文字都按它切）。</summary>
     private AnswerSource _answerSource = AnswerSource.Ai;
 
     /// <summary>
-    /// 标明这条答案的来源：标签换成「AI」或「本地词典」，
+    /// 用户在顶栏点了齿轮：参数是设置页的 key（模型页 / 词典页），由外壳去显示主窗口。
+    /// 弹窗不直接持有窗口，保持取词链路对界面零依赖——和 <see cref="AskAiRequested"/> 同一套做法。
+    /// </summary>
+    internal event Action<string>? SettingsRequested;
+
+    /// <summary>
+    /// 标明这条答案的来源。
+    /// 顶栏不写「AI」两个字：模型给的就一个圈形感叹号（点开是免责声明），
+    /// 词库给的换成圈形问号（点开说明「当前为词典搜索结果」）。
     /// 顶栏第一个按钮同时从「追问」变成「问问 AI」。
     /// </summary>
     internal void SetAnswerSource(AnswerSource source)
@@ -650,14 +662,12 @@ public partial class ResultPopupWindow : Window
         _answerSource = source;
         var dict = source == AnswerSource.Dictionary;
 
-        SourceBadgeText.Text = dict ? "本地词典" : "AI";
-        SourceBadge.Visibility = Visibility.Visible;
-        SourceBadge.Background = dict
-            ? TryFindResource("El.PopupSourceBg") as Brush ?? Brushes.Transparent
-            : Brushes.Transparent;
-        SourceBadgeText.Foreground = TryFindResource(dict ? "El.PopupSourceFg" : "El.PopupMuted") as Brush
-                                     ?? SourceBadgeText.Foreground;
-        SourceBadge.ToolTip = dict ? "这条是本地词库里的词条，没有走模型" : "这条由模型生成";
+        SourceInfoGlyph.Text = dict ? "?" : "!";
+        SourceInfoBtn.ToolTip = dict ? "这是词典搜索结果（点击查看说明）" : "AI 生成（点击查看声明）";
+        SourceInfoBtn.Visibility = Visibility.Visible;
+
+        // 换了来源，之前展开的说明就不是这一条了，收起来
+        SourceNote.Visibility = Visibility.Collapsed;
 
         FollowUpBtn.Content = dict ? "问问 AI" : "追问";
         FollowUpBtn.MinWidth = dict ? 62 : 44;
@@ -666,14 +676,62 @@ public partial class ResultPopupWindow : Window
             : "接着这个答案继续问（Enter 发送）";
     }
 
-    /// <summary>新一轮查询开始：标签先收起来，等链路告诉我们答案是谁给的。</summary>
+    /// <summary>新一轮查询开始：图标先收起来，等链路告诉我们答案是谁给的。</summary>
     internal void HideAnswerSource()
     {
         _answerSource = AnswerSource.Ai;
-        SourceBadge.Visibility = Visibility.Collapsed;
+        SourceInfoBtn.Visibility = Visibility.Collapsed;
+        SourceNote.Visibility = Visibility.Collapsed;
         FollowUpBtn.Content = "追问";
         FollowUpBtn.MinWidth = 44;
         FollowUpBtn.ToolTip = "接着这个答案继续问（Enter 发送）";
+    }
+
+    /// <summary>点圈形图标：展开/收起一句话说明。</summary>
+    private void SourceInfoBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SourceNote.Visibility == Visibility.Visible)
+        {
+            SourceNote.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var dict = _answerSource == AnswerSource.Dictionary;
+
+        // 这里只写「用户需要知道的那一点」：模型答案提醒核实，词典答案提醒它没有语境
+        SourceNoteText.Text = dict
+            ? "当前为词典搜索结果：来自本地 ECDICT 词库，只有释义，不结合你选中的语境。"
+            : "AI 生成的内容可能不准确、不完整或已过时，重要结论请自行核实。";
+
+        SourceNote.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>自检用：等同点一下顶栏的圈形图标（展开/收起说明）。</summary>
+    internal void ToggleSourceNoteForTest()
+        => SourceInfoBtn_Click(SourceInfoBtn, new RoutedEventArgs());
+
+    /// <summary>自检用：说明面板当前是否展开。</summary>
+    internal bool SourceNoteVisibleForTest => SourceNote.Visibility == Visibility.Visible;
+
+    /// <summary>自检用：顶栏图标的字形（"!"=AI，"?"=词库，空=未定）。</summary>
+    internal string SourceGlyphForTest => SourceInfoBtn.Visibility == Visibility.Visible
+        ? SourceInfoGlyph.Text
+        : "";
+
+    /// <summary>点齿轮：先关掉弹窗，再把主窗口摆到对应页（模型答案去模型页，词条去词典页）。</summary>
+    private void SettingsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var key = _answerSource == AnswerSource.Dictionary ? "dict" : "model";
+
+        if (Manager is not null)
+            Manager.CloseWindow(this);
+        else
+        {
+            UninstallClickAwayHook();
+            Hide();
+        }
+
+        SettingsRequested?.Invoke(key);
     }
 
     /// <summary>

@@ -301,6 +301,7 @@ public sealed class CaptureCoordinator
             popup.RetryRequested += retryText => _ = RunWithTextAsync(retryText, popup);
             popup.FollowUpRequested += question => _ = FollowUpAsync(popup, question);
             popup.AskAiRequested += () => _ = AskAiAsync(popup);
+            popup.SettingsRequested += key => SettingsRequested?.Invoke(key);
             popup.SetQualityWarning(lowQuality, lowQuality ? OcrOutcome.LowQualityNote : null);
 
             var anchor = _anchor ?? GetCursorScreenPosition();

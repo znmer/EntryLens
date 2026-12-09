@@ -243,7 +243,7 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    `https://entrylens-1553053251.cos.ap-guangzhou.myqcloud.com/win/`
    （桶 `entrylens-1553053251`，广州，标准存储、单 AZ、**公有读私有写**）。
    - 为什么不是 GitHub：Velopack 的 `GithubSource` 要先请求 `api.github.com` 拿 `releases.win.json`，再跳 `github.com/.../releases/download/...` 下包。国内实测 api 通（1.3s）而下载域名 20s 超时（连 TCP 都握不上），检查更新必然失败。静态源只发普通 GET。
-   - 上传密钥在 **`%USERPROFILE%\.entrylens\cos.env`**（仓库外），里面两行 `COS_SECRET_ID` / `COS_SECRET_KEY`，用子账号 `workbuddy`，CAM 策略只授权这一个桶的读写与分片上传。
+   - 上传密钥在 **`%USERPROFILE%\.entrylens\cos.env`**（仓库外），里面两行 `COS_SECRET_ID` / `COS_SECRET_KEY`，用子账号 `workbuddy`，CAM 策略只授权这一个桶的读写与分片上传。**另外有一份备份在 `C:\Users\31235\Documents\我的文档\密钥\新建 文本文档.txt`**（内容相同，也是仓库外）。
    - **密钥一个字都不要进仓库**：仓库是公开的，腾讯云密钥有爬虫在扫。文件不存在时脚本跳过、退出码 0，别人 clone 下来照常能 `pack`，只是不上传。
    - 换机器：在用户目录重建这个文件即可；密钥丢了去控制台给子账号重发一把，把新的写进去。
    - 桶里只需要 `releases.win.json` + `*-full.nupkg` + `*-delta.nupkg`。历史版本的 full 留着（跨版本升级要用），一版 143MB，存储费一年不到一块钱。
@@ -263,6 +263,25 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - `EntryLens-win-Portable.zip` 同样不上传：vpk 生成的便携包，内容和我们的绿色包重复，白占 149MB 的下载页位置。
    - 上传清单固定 7 个：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`。用 `vpk upload github` 会自动带上那两个，事后必须 `gh release delete-asset` 删掉。
 7. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
+
+### 发布后必做清单（每次都别漏 COS）
+
+一次发布要同时更新**三个地方**，缺一个就会有人拿到旧东西：
+
+| 去处 | 传什么 | 漏了会怎样 |
+|---|---|---|
+| GitHub Release | 固定 7 个资产 | 新用户下不到安装包、看不懂改了什么 |
+| **COS `win/`**（自动更新源） | `releases.win.json` + 本版 `-full.nupkg` / `-delta.nupkg` | **老用户永远等不到这版**——客户端只认这里，GitHub 挂得再全也没用 |
+| **COS `dl/`**（下载页） | `EntryLens-Setup.exe`（固定名，覆盖同名） | 更新失败时点「打开下载页」，下到的是上一版 |
+
+- `win/` 由 `dev.bat pack` 末尾的 `tools/upload-updates.ps1` 自动传，**不用手动**；它失败时只打一行提示、不影响打包（补跑一次就行）。
+- `dl/` 要手动传一次（脚本只认 `releases\` 里的东西）：
+  ```bash
+  COS_PREFIX=dl/ python tools/cos_upload.py "dist/EntryLens-Setup.exe"
+  ```
+  前提是 `%USERPROFILE%\.entrylens\cos.env` 存在（不存在就跳过，别人 clone 下来不影响）。
+- 密钥两处，内容一样，**都不在仓库里**：运行时读 `%USERPROFILE%\.entrylens\cos.env`；备份在 `C:\Users\31235\Documents\我的文档\密钥\新建 文本文档.txt`。
+- 验证：`curl -sI https://entrylens-1553053251.cos.ap-guangzhou.myqcloud.com/win/releases.win.json` 回 200，且里面的版本号是本版。
 
 ### 更新链路怎么自测（不发 Release）
 
