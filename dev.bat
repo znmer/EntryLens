@@ -158,15 +158,18 @@ xcopy "publish\models" "packstage\models\" /e /i /q /y >nul || goto :pack_fail
 
 if exist "packstage\config.json" (
   echo [x] packstage 里出现了 config.json（可能带 Key），已中止
-  goto :eof
+  goto :pack_fail
 )
 if exist "packstage\data" (
   echo [x] packstage 里出现了 data\，打包脚本有误
-  goto :eof
+  goto :pack_fail
 )
 
+REM 更新说明：从 CHANGELOG 抽当前版本一节，客户端「发现新版本」弹窗直接显示它
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\release-notes.ps1" -Version %VER%
+
 echo === vpk pack %VER% ===
-vpk pack --packId EntryLens --packVersion %VER% --packDir packstage --mainExe EntryLens.exe --runtime win-x64 --packTitle EntryLens --packAuthors ZNmer --icon "EntryLens\Assets\app.ico" -o releases || goto :pack_fail
+vpk pack --packId EntryLens --packVersion %VER% --packDir packstage --mainExe EntryLens.exe --runtime win-x64 --packTitle EntryLens --packAuthors ZNmer --icon "EntryLens\Assets\app.ico" --releaseNotes "build\release-notes.md" -o releases || goto :pack_fail
 
 echo.
 echo 完成，产物在 releases\：

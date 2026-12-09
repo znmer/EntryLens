@@ -61,6 +61,12 @@ public enum ThemeMode
 /// </summary>
 public sealed class AppSettings
 {
+    /// <summary>
+    /// 静默更新重启后带给新进程的标记。新进程看到它就不显示主窗口，
+    /// 用户不会察觉程序在后台换过版本。
+    /// </summary>
+    public const string SilentRestartArg = "--silent-restart";
+
     // 便携版：exe 同目录；安装版：安装根目录（更新只替换 current，不会覆盖配置）
     private static readonly string ConfigPath = AppPaths.ConfigFile;
 
@@ -209,6 +215,20 @@ public sealed class AppSettings
 
     /// <summary>启动后最小化到托盘（不弹主窗口）。</summary>
     public bool StartMinimized { get; set; } = false;
+
+    // ===== 更新 =====
+
+    /// <summary>
+    /// 自动更新：启动时检查，查到就在后台下好并装上，下次打开就是新版，中间不打扰。
+    /// 关掉后仍然检查，但改成弹窗问一句，装不装由用户自己定。
+    /// </summary>
+    public bool AutoUpdate { get; set; } = true;
+
+    /// <summary>
+    /// 用户点过「忽略此次更新」的版本（形如 1.1.9）。
+    /// 只压掉弹窗，不拦静默更新——忽略的是打扰，不是更新本身。
+    /// </summary>
+    public string IgnoredUpdateVersion { get; set; } = "";
 
     // ===== 外观 =====
 
@@ -400,6 +420,7 @@ public sealed class AppSettings
 
         CustomPrompt ??= "";
         MarkdownTheme ??= "";
+        IgnoredUpdateVersion ??= "";
 
         // 试用通道要按设备限流，老配置里没有这个字段，补一个
         if (string.IsNullOrEmpty(DeviceId))

@@ -31,6 +31,7 @@ public partial class MainWindow : FluentWindow
     private readonly FullScreenGuard _fullScreen;
     private readonly TrayService _tray;
     private readonly CaptureCoordinator _coordinator;
+    private readonly UpdateCoordinator _updates;
     private readonly IServiceProvider _services;
 
     /// <summary>页面按需创建、只创建一次（历史页要保留滚动位置与选中项）。</summary>
@@ -53,6 +54,7 @@ public partial class MainWindow : FluentWindow
         FullScreenGuard fullScreen,
         TrayService tray,
         CaptureCoordinator coordinator,
+        UpdateCoordinator updates,
         IServiceProvider services)
     {
         _settings = settings;
@@ -61,6 +63,7 @@ public partial class MainWindow : FluentWindow
         _fullScreen = fullScreen;
         _tray = tray;
         _coordinator = coordinator;
+        _updates = updates;
         _services = services;
 
         InitializeComponent();
@@ -428,6 +431,9 @@ public partial class MainWindow : FluentWindow
         Show();
         WindowState = WindowState.Normal;
         Activate();
+
+        // 主界面这会儿才真正能被看见：关掉自动更新时，欠着的那次更新提示在这里补上
+        _updates.OnMainWindowShown();
     }
 
     /// <summary>关闭窗口 = 收到托盘继续常驻，而不是退出。</summary>

@@ -13,7 +13,7 @@ public partial class HelpPage : UserControl
         InitializeComponent();
 
         var version = typeof(HelpPage).Assembly.GetName().Version?.ToString(3) ?? "0.9.4";
-        VersionText.Text = $"版本 {version}";
+        VersionText.Text = $"v{version}";
 
         try
         {
@@ -60,6 +60,22 @@ public partial class HelpPage : UserControl
         catch (Exception ex)
         {
             Log.Warning(ex, "打开 GitHub 链接失败");
+        }
+    }
+
+    private void ChangelogBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(
+                "https://github.com/znmer/EntryLens/blob/main/CHANGELOG.md")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开更新日志失败");
         }
     }
 }

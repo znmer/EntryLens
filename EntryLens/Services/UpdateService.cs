@@ -12,12 +12,20 @@ namespace EntryLens.Services;
 /// 只在<b>安装版</b>可用。直接跑 publish 目录（开发、便携包解压）时没有 Update.exe，
 /// <see cref="CanUpdate"/> 为 false，界面隐藏更新入口。
 ///
+/// 只负责「查、下、装」三件事；什么时候查、装完要不要重启由 <see cref="UpdateCoordinator"/> 决定。
+///
 /// 数据安全：current\ 被整体替换，所以 config.json 与 data\ 都放在安装根目录，
 /// 见 <see cref="AppPaths"/>。
 /// </summary>
 public sealed class UpdateService
 {
     private const string RepoUrl = "https://github.com/znmer/EntryLens";
+
+    /// <summary>
+    /// 检查超时。GitHub 的下载域名在部分网络下会一路卡到 HttpClient 默认的 100 秒，
+    /// 期间界面只能干等——8 秒还没回就当失败，让用户看到一句准话。
+    /// </summary>
+    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(8);
 
     private readonly UpdateManager? _manager;
 
@@ -30,7 +38,8 @@ public sealed class UpdateService
 
         try
         {
-            // 调试/自测时可指向本地目录或自建 HTTP 源，正式行为仍走 GitHub Release
+            // 调试/自测时可指向本地目录或自建 HTTP 源，正式行为仍走 GitHub Release。
+            // 国内直连 GitHub 的下载域名常常不通，换成自建源是唯一可靠的办法。
             var overrideSource = Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_SOURCE");
             _manager = string.IsNullOrWhiteSpace(overrideSource)
                 ? new UpdateManager(new GithubSource(RepoUrl, null, false))
@@ -48,15 +57,67 @@ public sealed class UpdateService
     /// <summary>是否处于安装版（有 Update.exe）。</summary>
     public bool CanUpdate => _manager is not null;
 
+    /// <summary>查到但还没装的新版本（null = 没查过 / 已是最新）。</summary>
+    public UpdateInfo? Pending { get; private set; }
+
+    /// <summary>新版本已下载并解包完毕，随时可以换上去。</summary>
+    public bool IsReady { get; private set; }
+
+    /// <summary>待装版本的版本号，形如 <c>1.1.9</c>。</summary>
+    public string PendingVersion => Pending?.TargetFullRelease.Version.ToString() ?? "";
+
+    /// <summary>
+    /// 待装版本的更新说明（Markdown）。来自打包时写入的 release notes，
+    /// 老版本发布的包里没有这个字段，返回空串由界面兜底。
+    /// </summary>
+    public string PendingNotes
+    {
+        get
+        {
+            try
+            {
+                return Pending?.TargetFullRelease.NotesMarkdown ?? "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+    }
+
     /// <summary>
     /// 查最新版。返回 null = 已是最新；抛异常 = 网络或源不可用（调用方自行转成文案）。
+    /// 超时按失败处理，见 <see cref="CheckTimeout"/>。
     /// </summary>
     public async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
     {
         if (_manager is null)
             return null;
 
-        return await _manager.CheckForUpdatesAsync().ConfigureAwait(false);
+        var check = _manager.CheckForUpdatesAsync();
+
+        try
+        {
+            Pending = await check.WaitAsync(CheckTimeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Log.Warning("检查更新超时（{Seconds} 秒），按失败处理", CheckTimeout.TotalSeconds);
+
+            // 底层请求还在跑，别让它把异常抛到没人接的地方
+            _ = check.ContinueWith(
+                t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+
+            throw;
+        }
+
+        if (Pending is not null)
+            IsReady = false;
+
+        return Pending;
     }
 
     /// <summary>下载并准备好新版本（不重启）。进度回调来自后台线程。</summary>
@@ -68,15 +129,48 @@ public sealed class UpdateService
         await _manager
             .DownloadUpdatesAsync(update, onProgress, ct)
             .ConfigureAwait(false);
+
+        Pending = update;
+        IsReady = true;
     }
 
-    /// <summary>把已下载的版本换上去并重启（会先杀掉当前进程，属正常流程）。</summary>
-    public void ApplyAndRestart(UpdateInfo update)
+    /// <summary>
+    /// 把已下载的版本换上去并重启（会先杀掉当前进程，属正常流程）。
+    /// <paramref name="silent"/> 为 true 时给新进程带一个标记，让它继续待在托盘里不弹窗，
+    /// 用户看不到这次重启。
+    /// </summary>
+    public void ApplyAndRestart(bool silent)
     {
-        if (_manager is null)
+        if (_manager is null || Pending is null)
             return;
 
-        _manager.ApplyUpdatesAndRestart(update.TargetFullRelease);
+        var args = silent ? new[] { AppSettings.SilentRestartArg } : null;
+        Log.Information("应用更新 {Version}（静默={Silent}），即将重启", PendingVersion, silent);
+
+        _manager.ApplyUpdatesAndRestart(Pending.TargetFullRelease, args);
+    }
+
+    /// <summary>
+    /// 等当前进程退出后再装。退出程序时用，避免把正在用的窗口直接掐掉。
+    /// </summary>
+    public void ApplyOnExit()
+    {
+        if (_manager is null || Pending is null || !IsReady)
+            return;
+
+        try
+        {
+            Log.Information("退出时应用更新 {Version}", PendingVersion);
+            _manager.WaitExitThenApplyUpdates(
+                Pending.TargetFullRelease,
+                silent: true,
+                restart: true,
+                restartArgs: new[] { AppSettings.SilentRestartArg });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "安排退出后更新失败");
+        }
     }
 
     private static string ReadCurrentVersion()

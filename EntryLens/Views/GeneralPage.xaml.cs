@@ -2,30 +2,23 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using Serilog;
-using Velopack;
 using EntryLens.Services;
 
 namespace EntryLens.Views;
 
 /// <summary>
-/// 常规：开机自启、启动后最小化、主题、弹窗字号、诊断。
+/// 常规：开机自启、启动后最小化、主题、自动更新、诊断。
 /// 这里没有「保存」按钮 —— 每个控件改完立刻写 config.json 并生效。
+///
+/// 「关于」不在这里：版本、项目主页、反馈邮箱属于信息，统一放「帮助」页。
+/// 这一页只管行为，更新是行为，所以「更新」留在这一页。
 /// </summary>
 public partial class GeneralPage : UserControl
 {
     private readonly AppSettings _settings;
     private readonly AutoStartService _autoStart;
     private readonly DiagnosticsService _diagnostics;
-    private readonly UpdateService _update = new();
-
-    /// <summary>已查到并下载目标（null = 没查或已是最新）。</summary>
-    private UpdateInfo? _pendingUpdate;
-
-    /// <summary>自动检查只做一次。</summary>
-    private bool _autoChecked;
-
-    /// <summary>下载失败过：按钮转为「打开下载页」，给一条手动出路（国内下不动 GitHub 时用得上）。</summary>
-    private bool _downloadFailed;
+    private readonly UpdateCoordinator _updates;
 
     /// <summary>初始化控件时抑制事件，避免把默认值写回配置。</summary>
     private bool _loading;
@@ -33,98 +26,155 @@ public partial class GeneralPage : UserControl
     /// <summary>有任何设置变更时通知外壳（重置热键、应用主题等）。</summary>
     public event Action? SettingsChanged;
 
-    public GeneralPage(AppSettings settings, AutoStartService autoStart, DiagnosticsService diagnostics)
+    public GeneralPage(
+        AppSettings settings,
+        AutoStartService autoStart,
+        DiagnosticsService diagnostics,
+        UpdateCoordinator updates)
     {
         _settings = settings;
         _autoStart = autoStart;
         _diagnostics = diagnostics;
+        _updates = updates;
 
         InitializeComponent();
         Load();
-        InitAbout();
+        InitUpdate();
+
+        _updates.StateChanged += OnUpdateStateChanged;
     }
 
-    // ===== 关于与更新 =====
-
-    private void InitAbout()
+    /// <summary>
+    /// 仅供 --uitest：开发机上跑的是 debug 版（没有 Update.exe），更新组会被整块藏起来，
+    /// 那样回归图就漏掉这一块了。这里把它强制摆成安装版的完整形态。
+    /// </summary>
+    internal void ShowUpdateSectionForTest()
     {
-        VersionText.Text = _update.CurrentVersion;
+        UpdateGroupTitle.Visibility = Visibility.Visible;
+        UpdateCard.Visibility = Visibility.Visible;
+        AutoUpdateRow.Visibility = Visibility.Visible;
+        UpdateDivider.Visibility = Visibility.Visible;
+        UpdateButton.Visibility = Visibility.Visible;
 
-        if (_update.CanUpdate)
+        AutoUpdateSwitch.IsChecked = true;
+        UpdateButton.Content = "检查更新";
+        SetStatus("已是最新版本");
+    }
+
+    // ===== 更新 =====
+
+    private void InitUpdate()
+    {
+        _loading = true;
+        AutoUpdateSwitch.IsChecked = _settings.AutoUpdate;
+        _loading = false;
+
+        if (!_updates.Update.CanUpdate)
         {
-            Loaded += OnLoadedOnce;
+            // 绿色包没有 Update.exe，整块更新都没有意义（版本号在「帮助」页能看到）
+            UpdateGroupTitle.Visibility = Visibility.Collapsed;
+            UpdateCard.Visibility = Visibility.Collapsed;
             return;
         }
 
-        // 便携版 / 直接跑 publish：没有 Update.exe，更新入口无从谈起，只显示版本
-        UpdateButton.Visibility = Visibility.Collapsed;
-        UpdateStatusText.Visibility = Visibility.Collapsed;
+        RefreshFromState();
+
+        // 启动检查要等十几秒，用户可能提前打开这一页；这里补查一次，别让页面空着
+        Loaded += OnFirstLoaded;
     }
 
-    private async void OnLoadedOnce(object sender, RoutedEventArgs e)
+    private async void OnFirstLoaded(object sender, RoutedEventArgs e)
     {
-        if (_autoChecked || !_update.CanUpdate)
+        Loaded -= OnFirstLoaded;
+
+        if (_updates.Update.Pending is not null)
             return;
 
-        _autoChecked = true;
-
-        // 打开设置页才查，不占启动时间、不弹窗打扰
-        await Task.Delay(400);
+        await Task.Delay(300);
         await CheckAsync(silent: true);
+    }
+
+    private void OnUpdateStateChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(RefreshFromState));
+            return;
+        }
+
+        RefreshFromState();
+    }
+
+    /// <summary>按当前状态刷新按钮文字与状态行，不发起请求。</summary>
+    private void RefreshFromState()
+    {
+        var update = _updates.Update;
+
+        if (string.IsNullOrEmpty(update.PendingVersion))
+        {
+            UpdateButton.Content = "检查更新";
+            return;
+        }
+
+        // 静默模式已经下好了，用户点一下就是重启
+        UpdateButton.Content = update.IsReady ? "重启并更新" : "下载并更新";
+        SetStatus($"发现新版本 {update.PendingVersion}");
     }
 
     private async void UpdateBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_downloadFailed)
+        var update = _updates.Update;
+
+        if (!string.IsNullOrEmpty(update.PendingVersion))
         {
-            OpenDownloadPage();
+            if (update.IsReady)
+            {
+                // 已经下好了，只剩重启
+                update.ApplyAndRestart(silent: false);
+                return;
+            }
+
+            await DownloadAndRestartAsync(update.Pending!);
             return;
         }
 
-        if (_pendingUpdate is null)
-        {
-            await CheckAsync(silent: false);
-            return;
-        }
-
-        await DownloadAndRestartAsync(_pendingUpdate);
+        await CheckAsync(silent: false);
     }
 
     private async Task CheckAsync(bool silent)
     {
-        if (!_update.CanUpdate)
+        var update = _updates.Update;
+        if (!update.CanUpdate)
             return;
 
         UpdateButton.IsEnabled = false;
         if (!silent)
             SetStatus("正在检查…");
 
-        _downloadFailed = false;
-
         try
         {
-            var info = await _update.CheckAsync();
+            var info = await update.CheckAsync();
 
             if (info is null)
             {
-                _pendingUpdate = null;
                 UpdateButton.Content = "检查更新";
                 SetStatus("已是最新版本");
             }
             else
             {
-                _pendingUpdate = info;
-                UpdateButton.Content = "下载并重启";
+                UpdateButton.Content = "下载并更新";
                 SetStatus($"发现新版本 {info.TargetFullRelease.Version}");
             }
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "检查更新失败");
-            UpdateButton.Content = "检查更新";
 
-            if (!silent)
-                SetStatus("检查失败，请稍后再试");
+            // 连不上是常态（GitHub 的下载域名在国内经常不通），
+            // 直接把「下载页」摆出来，别只留一句「稍后再试」。
+            UpdateButton.Content = "重试";
+            ManualDownloadBtn.Visibility = Visibility.Visible;
+            SetStatus("连不上更新服务器，可到下载页手动装");
         }
         finally
         {
@@ -132,7 +182,7 @@ public partial class GeneralPage : UserControl
         }
     }
 
-    private async Task DownloadAndRestartAsync(UpdateInfo update)
+    private async Task DownloadAndRestartAsync(Velopack.UpdateInfo info)
     {
         UpdateButton.IsEnabled = false;
         UpdateButton.Content = "下载中";
@@ -141,22 +191,35 @@ public partial class GeneralPage : UserControl
         try
         {
             var progress = new Progress<int>(p => SetStatus($"正在下载 {p}%"));
-            await _update.DownloadAsync(update, p => ((IProgress<int>)progress).Report(p));
+            await _updates.DownloadAndRestartAsync(info, p => ((IProgress<int>)progress).Report(p));
 
             SetStatus("正在重启…");
-            _update.ApplyAndRestart(update);
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "下载更新失败");
 
-            // 最常见的失败原因是国内下不动 GitHub 的附件；给一条手动出路，别只留一句「稍后再试」
-            _downloadFailed = true;
-            UpdateButton.Content = "打开下载页";
+            // 注意别把按钮改成「打开下载页」——那样用户就再也没法重试了。
+            // 重试留在主按钮上，手动下载作为旁边的第二出口。
+            UpdateButton.Content = "重试";
             UpdateButton.IsEnabled = true;
-            SetStatus("下载失败，请到下载页手动安装");
+            ManualDownloadBtn.Visibility = Visibility.Visible;
+            SetStatus("下载失败，可重试或到下载页手动装");
         }
     }
+
+    private void AutoUpdate_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        _settings.AutoUpdate = AutoUpdateSwitch.IsChecked == true;
+        _settings.Save();
+
+        Log.Information("自动更新已{State}", _settings.AutoUpdate ? "开启" : "关闭");
+    }
+
+    private void OpenDownloadPage_Click(object sender, RoutedEventArgs e) => OpenDownloadPage();
 
     private void OpenDownloadPage()
     {
@@ -179,21 +242,6 @@ public partial class GeneralPage : UserControl
         UpdateStatusText.Visibility = string.IsNullOrEmpty(text)
             ? Visibility.Collapsed
             : Visibility.Visible;
-    }
-
-    private void OpenRepoBtn_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("https://github.com/znmer/EntryLens")
-            {
-                UseShellExecute = true
-            });
-        }
-        catch (Exception ex)
-        {
-            ShowHint($"打开失败：{ex.Message}");
-        }
     }
 
     private void Load()

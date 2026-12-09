@@ -219,9 +219,12 @@ public partial class App : Application
         var window = _provider.GetRequiredService<MainWindow>();
         MainWindow = window;
 
-        // 开机自启动拉起时直接进托盘，不弹窗打扰
-        var startMinimized = LaunchedByAutoStart &&
-                             _provider.GetRequiredService<AppSettings>().StartMinimized;
+        // 开机自启动拉起时直接进托盘，不弹窗打扰。
+        // 静默更新重启过来的也一样：用户刚才根本没在看界面，别突然给他弹一个窗口。
+        var startMinimized = (LaunchedByAutoStart &&
+                              _provider.GetRequiredService<AppSettings>().StartMinimized)
+                             || e.Args.Any(a => a.Equals(
+                                 AppSettings.SilentRestartArg, StringComparison.OrdinalIgnoreCase));
         if (startMinimized)
         {
             // 隐藏启动也必须先把窗口句柄建出来：热键、鼠标钩子、单实例唤回都挂在
@@ -252,6 +255,12 @@ public partial class App : Application
         LogStartupDiagnostics();
 
         Log.Information("主窗口{State}", startMinimized ? "隐藏到托盘启动" : "已显示");
+
+        // 更新：启动时后台查一次。开关开着就静默下好、空闲时装；关着就等主窗口显示时弹窗问。
+        // 检查本身永远发生，开关关掉的是「静默安装」，不是「检查」。
+        var updates = _provider.GetRequiredService<UpdateCoordinator>();
+        updates.PromptRequested += info => ShowUpdatePrompt(window, info);
+        _ = updates.StartAsync();
 
         // 预建连：后台先把到 API 的 TCP/TLS 握好，用户第一次划词少等一截
         _ = _provider.GetRequiredService<ChatQueryService>().WarmUpAsync();
@@ -822,6 +831,32 @@ public partial class App : Application
                 // 真实拖动分割条：模拟鼠标按下→移动→松开，确认宽度真的变了且写进配置
                 await CheckSplitterDragAsync(main);
 
+                // 更新提示弹窗只在自动更新关掉时出现，平时看不到，留一张回归图
+                try
+                {
+                    var dialog = new Views.UpdateDialog(
+                        "1.1.7",
+                        "1.1.8",
+                        "**更新这件事变得省心了**\n\n" +
+                        "- 新增「自动更新」开关（默认开）：启动时检查，新版本在后台装好，下次打开就是新版\n" +
+                        "- 关掉后仍然检查，只是改成弹窗问一句，并列出这次改了什么\n" +
+                        "- 「常规」和「帮助」页的「关于」重新划分：常规只管行为，版本与链接统一放「帮助」");
+
+                    // Mica 背景拍不进 RenderTargetBitmap，临时换不透明底色
+                    dialog.Background = new System.Windows.Media.SolidColorBrush(
+                        System.Windows.Media.Color.FromRgb(0xF3, 0xF3, 0xF3));
+                    dialog.Show();
+                    await Task.Delay(400);
+                    RenderWindowToPng(dialog, "uitest-update-dialog.png");
+                    dialog.Close();
+
+                    Log.Information("UI 自检·更新提示弹窗已渲染：uitest-update-dialog.png");
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "UI 自检·更新提示弹窗渲染失败");
+                }
+
                 var pages = new (string Key, string File)[]
                 {
                     ("general", "uitest-page-general.png"),
@@ -860,6 +895,16 @@ public partial class App : Application
                     main.ShowPage(key);
                     await Task.Delay(350);
 
+                    // debug 版没有 Update.exe，更新组默认整块藏起来；
+                    // 这里摆成安装版的样子，否则回归图永远看不到这一块
+                    if (key == "general" && main.PageHost.Content is Views.GeneralPage generalPage)
+                    {
+                        generalPage.ShowUpdateSectionForTest();
+
+                        // 刚从 Collapsed 变可见，开关的视觉状态要等一轮布局才跟得上
+                        await Task.Delay(150);
+                    }
+
                     // 历史页选中第一条再拍：选中态要被看见（早先踩过「选中色比悬停还淡」）
                     if (key == "history" && main.PageHost.Content is Views.HistoryPage historyPage)
                     {
@@ -887,8 +932,8 @@ public partial class App : Application
                     RenderWindowToPng(main, file);
                     Log.Information("UI 自检·页面已渲染：{Key} → {File}", key, file);
 
-                    // 常规/模型页比一屏高：再拍一张滚到底的，省得每次改底部都要手点着看
-                    if (key is "general" or "model" && ScrollPageToEnd(main.PageHost.Content as DependencyObject))
+                    // 常规/模型/帮助页比一屏高：再拍一张滚到底的，省得每次改底部都要手点着看
+                    if (key is "general" or "model" or "help" && ScrollPageToEnd(main.PageHost.Content as DependencyObject))
                     {
                         await Task.Delay(250);
                         RenderWindowToPng(main, file.Replace(".png", "-bottom.png"));
@@ -1636,14 +1681,19 @@ public partial class App : Application
             return;
         }
 
-        Log.Information("更新自测：发现新版本 {Version}", info.TargetFullRelease.Version);
+        Log.Information("更新自测：发现新版本 {Version}，更新说明 {Length} 字",
+            info.TargetFullRelease.Version, service.PendingNotes.Length);
+
+        if (!string.IsNullOrWhiteSpace(service.PendingNotes))
+            Log.Information("更新自测：更新内容\n{Notes}", service.PendingNotes);
+
         await service.DownloadAsync(info, p => Log.Information("更新自测：下载 {Percent}%", p));
         Log.Information("更新自测：下载完成，包已就绪（未重启）");
 
         if (Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_APPLY") == "1")
         {
             Log.Information("更新自测：换上新版本并重启");
-            service.ApplyAndRestart(info);
+            service.ApplyAndRestart(silent: false);
         }
     }
 
@@ -1786,6 +1836,7 @@ public partial class App : Application
         services.AddSingleton<CaptureStatsService>();
         services.AddSingleton<ResultPopupStack>();
         services.AddSingleton<DiagnosticsService>();
+        services.AddSingleton<Services.UpdateCoordinator>();
         services.AddSingleton<HistoryService>();
         services.AddSingleton<Services.Markdown.MarkdownThemeCatalog>();
         services.AddSingleton<Services.Markdown.MarkdownThemeApplier>();
@@ -1896,8 +1947,57 @@ public partial class App : Application
         e.SetObserved();
     }
 
+    /// <summary>
+    /// 弹「发现新版本」。只在自动更新关掉时由 <see cref="UpdateCoordinator"/> 触发。
+    /// </summary>
+    private void ShowUpdatePrompt(MainWindow owner, Velopack.UpdateInfo info)
+    {
+        if (!owner.IsVisible)
+        {
+            // 主窗口收在托盘里，这会儿弹出来没人看得见。等用户真正打开再说：
+            // RestoreFromTray 会再调一次 OnMainWindowShown。
+            return;
+        }
+
+        if (!owner.Dispatcher.CheckAccess())
+        {
+            owner.Dispatcher.BeginInvoke(new Action(() => ShowUpdatePrompt(owner, info)));
+            return;
+        }
+
+        try
+        {
+            var updates = _provider!.GetRequiredService<UpdateCoordinator>();
+            var dialog = new Views.UpdateDialog(updates.Update, info) { Owner = owner };
+
+            var goAhead = dialog.ShowDialog() == true;
+
+            if (goAhead)
+                return;   // 弹窗里已经走完下载与重启
+
+            if (dialog.Ignored)
+                updates.IgnoreCurrent();
+            else
+                updates.Defer();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "更新提示弹窗打开失败");
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        try
+        {
+            // 已经下好但没装的版本，趁退出装上。没有待装版本时它是空操作。
+            _provider?.GetService<UpdateCoordinator>()?.ApplyOnExit();
+        }
+        catch
+        {
+            // 忽略
+        }
+
         try
         {
             _provider?.GetService<CaptureCoordinator>()?.Cancel();

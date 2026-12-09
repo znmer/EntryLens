@@ -56,6 +56,50 @@
                 </Grid>
             </Border>
 
+            <!-- ===== 更新 ===== -->
+            <TextBlock x:Name="UpdateGroupTitle" Text="更新"
+                       Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
+            <Border x:Name="UpdateCard" Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid x:Name="AutoUpdateRow" Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="自动更新" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock Style="{StaticResource SettingDescription}"
+                                       Text="启动时检查，有新版本就在后台装好，下次打开就是新版。"/>
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" x:Name="AutoUpdateSwitch"
+                                         VerticalAlignment="Center" Margin="16,0,0,0"
+                                         Checked="AutoUpdate_Changed" Unchecked="AutoUpdate_Changed"/>
+                    </Grid>
+
+                    <Border x:Name="UpdateDivider" Style="{StaticResource CardDivider}"/>
+
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="版本" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock x:Name="UpdateStatusText" Style="{StaticResource SettingDescription}"/>
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" x:Name="ManualDownloadBtn" Content="下载页"
+                                   Visibility="Collapsed" Height="32" MinWidth="84"
+                                   Margin="16,0,0,0" VerticalAlignment="Center"
+                                   Click="OpenDownloadPage_Click"/>
+                        <ui:Button Grid.Column="2" x:Name="UpdateButton" Content="检查更新"
+                                   Height="32" MinWidth="96" Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Click="UpdateBtn_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- ===== 诊断 ===== -->
             <TextBlock Text="文件与诊断" Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
@@ -114,45 +158,6 @@
                         <ui:Button Grid.Column="1" Content="打开" Height="32" MinWidth="96"
                                    Margin="16,0,0,0" VerticalAlignment="Center"
                                    Click="OpenDataFolderBtn_Click"/>
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- ===== 关于 ===== -->
-            <TextBlock Text="关于" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
-            <Border Style="{StaticResource SettingsCard}">
-                <StackPanel>
-                    <Grid Margin="16,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="版本" Style="{StaticResource SettingTitle}"/>
-                            <TextBlock x:Name="VersionText" Style="{StaticResource SettingDescription}"/>
-                            <TextBlock x:Name="UpdateStatusText" Style="{StaticResource SettingDescription}"
-                                       Visibility="Collapsed"/>
-                        </StackPanel>
-                        <ui:Button x:Name="UpdateButton" Grid.Column="1" Content="检查更新"
-                                   Height="32" MinWidth="96" Margin="16,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Click="UpdateBtn_Click"/>
-                    </Grid>
-
-                    <Border Style="{StaticResource CardDivider}"/>
-
-                    <Grid Margin="16,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="项目主页" Style="{StaticResource SettingTitle}"/>
-                            <TextBlock Text="github.com/znmer/EntryLens" Style="{StaticResource SettingDescription}"/>
-                        </StackPanel>
-                        <ui:Button Grid.Column="1" Content="打开" Height="32" MinWidth="96"
-                                   Margin="16,0,0,0" VerticalAlignment="Center"
-                                   Click="OpenRepoBtn_Click"/>
                     </Grid>
                 </StackPanel>
             </Border>
