@@ -225,7 +225,7 @@ public partial class GeneralPage : UserControl
     {
         try
         {
-            Process.Start(new ProcessStartInfo("https://github.com/znmer/EntryLens/releases/latest")
+            Process.Start(new ProcessStartInfo(AppLinks.Download)
             {
                 UseShellExecute = true
             });

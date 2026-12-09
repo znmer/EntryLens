@@ -162,7 +162,7 @@ public partial class UpdateDialog : FluentWindow
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                "https://github.com/znmer/EntryLens/releases/latest")
+                Services.AppLinks.Download)
             {
                 UseShellExecute = true,
             });

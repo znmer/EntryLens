@@ -3,8 +3,8 @@
 > A hotkey-driven AI lookup lens for any word, term, error or code snippet.
 > 选中任意文字按快捷键，鼠标旁弹出 AI 解释；没选中时自动进入截图 OCR 查询。
 
-**[下载安装包](https://github.com/znmer/EntryLens/releases/latest)** · 双击安装，自动更新，不需要安装 .NET
-> 不想安装也可以用同页的 `-win64.zip` 绿色包：解压即用，不写注册表，但不会自动更新。
+**[下载安装包](https://entrylens-1553053251.cos.ap-guangzhou.myqcloud.com/dl/EntryLens-Setup.exe)** · 双击安装，自动更新，不需要安装 .NET
+> 不想安装也可以用 [Releases](https://github.com/znmer/EntryLens/releases/latest) 里的 `-win64.zip` 绿色包：解压即用，不写注册表，但不会自动更新。
 
 ![主界面](docs/images/main-window.png)
 
