@@ -93,8 +93,8 @@ public partial class MainWindow : FluentWindow
 
         _tray.Initialize();
         _tray.ShowRequested += RestoreFromTray;
+        _tray.HomeRequested += () => ShowPage("general");
         _tray.CaptureRequested += OnCaptureRequested;
-        _tray.SettingsRequested += () => ShowPage("model");
         _tray.OpenLogRequested += OpenLogFolder;
         _tray.DiagnosticRequested += ExportDiagnostics;
         _tray.ExitRequested += ExitApp;

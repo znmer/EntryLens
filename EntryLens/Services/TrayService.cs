@@ -13,14 +13,14 @@ public sealed class TrayService : IDisposable
 {
     private TaskbarIcon? _icon;
 
-    /// <summary>请求显示主界面（双击图标 / 菜单）。</summary>
+    /// <summary>请求恢复窗口（双击图标 / 左键单击）。</summary>
     public event Action? ShowRequested;
 
     /// <summary>请求立即查询（菜单）。</summary>
     public event Action? CaptureRequested;
 
-    /// <summary>请求打开设置（菜单）。</summary>
-    public event Action? SettingsRequested;
+    /// <summary>请求打开主页（菜单：恢复窗口并回到常规页）。</summary>
+    public event Action? HomeRequested;
 
     /// <summary>请求打开日志目录（菜单）。</summary>
     public event Action? OpenLogRequested;
@@ -77,14 +77,11 @@ public sealed class TrayService : IDisposable
     {
         var menu = new ContextMenu();
 
-        var showItem = new MenuItem { Header = "显示主界面" };
-        showItem.Click += (_, _) => ShowRequested?.Invoke();
+        var homeItem = new MenuItem { Header = "打开主页" };
+        homeItem.Click += (_, _) => HomeRequested?.Invoke();
 
         var captureItem = new MenuItem { Header = "立即查询" };
         captureItem.Click += (_, _) => CaptureRequested?.Invoke();
-
-        var settingsItem = new MenuItem { Header = "设置…" };
-        settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
 
         var logItem = new MenuItem { Header = "打开日志" };
         logItem.Click += (_, _) => OpenLogRequested?.Invoke();
@@ -95,10 +92,9 @@ public sealed class TrayService : IDisposable
         var exitItem = new MenuItem { Header = "退出" };
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
-        menu.Items.Add(showItem);
+        menu.Items.Add(homeItem);
         menu.Items.Add(captureItem);
         menu.Items.Add(new Separator());
-        menu.Items.Add(settingsItem);
         menu.Items.Add(logItem);
         menu.Items.Add(diagItem);
         menu.Items.Add(new Separator());
