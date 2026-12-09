@@ -1666,7 +1666,7 @@ public partial class App : Application
         Log.Information("更新自测：安装态={Installed} 当前版本={Version} 源={Source}",
             AppPaths.IsInstalled,
             service.CurrentVersion,
-            Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_SOURCE") ?? "github");
+            service.SourceDescription);
 
         if (!service.CanUpdate)
         {

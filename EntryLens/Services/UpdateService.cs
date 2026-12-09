@@ -37,6 +37,12 @@ public sealed class UpdateService
 
     private readonly UpdateManager? _manager;
 
+    /// <summary>
+    /// 实际用的更新源，只给日志和自检看。
+    /// 之前日志里写死「没设环境变量就算 github」，换了源之后这句会误导排障。
+    /// </summary>
+    public string SourceDescription { get; private set; } = "未初始化";
+
     public UpdateService()
     {
         CurrentVersion = ReadCurrentVersion();
@@ -48,9 +54,9 @@ public sealed class UpdateService
         {
             // 调试/自测时可用环境变量指向本地目录或别的 HTTP 源，正式行为走自建静态源。
             var overrideSource = Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_SOURCE");
-            _manager = string.IsNullOrWhiteSpace(overrideSource)
-                ? new UpdateManager(StaticFeedUrl)
-                : new UpdateManager(overrideSource);
+            var source = string.IsNullOrWhiteSpace(overrideSource) ? StaticFeedUrl : overrideSource;
+            SourceDescription = source;
+            _manager = new UpdateManager(source);
         }
         catch (Exception ex)
         {
