@@ -95,7 +95,7 @@ public sealed class ChatQueryService : IQueryService
         if (string.IsNullOrWhiteSpace(key))
         {
             throw new InvalidOperationException(
-                $"还没有填写 {_settings.Provider.Name} 的 API Key，无法使用 AI 查询。请到「设置」里填写。");
+                $"未填写 {_settings.Provider.Name} 的 API Key，无法使用 AI 查询。请到模型页填写。");
         }
         return key;
     }
@@ -298,8 +298,8 @@ public sealed class ChatQueryService : IQueryService
 
                     var sample = string.Join("、", ids.Take(3));
                     return (false,
-                        $"模型名对不上：{current} 不在这家的可用列表里。" +
-                        $"要写全前缀，比如 {sample}。");
+                        $"模型名错误：{current} 不在这家的可用列表里。" +
+                        $"要写全前缀，如 {sample}。");
                 }
 
                 if ((int)response.StatusCode is 401 or 403)
@@ -607,7 +607,7 @@ public sealed class ChatQueryService : IQueryService
         var sb = new StringBuilder();
         sb.AppendLine("你是划词查询助手。用户选中的可能是英文单词、术语、缩写、报错信息或代码片段。");
         sb.AppendLine("要求：");
-        sb.AppendLine("1. 直接给出简洁解释，先一句话结论，再补充必要说明。");
+        sb.AppendLine("1. 直接给出简洁解释，先给出结论，再补充必要说明。");
         sb.AppendLine("2. 英文术语给出中文释义，专业术语给出通俗解释。");
         sb.AppendLine("3. 报错信息说明原因和常见解决办法。");
         sb.AppendLine("4. 用 Markdown 组织回答，适当使用小标题或列表，方便快速扫读。");
@@ -644,7 +644,7 @@ public sealed class ChatQueryService : IQueryService
         var sb = new StringBuilder(BuildSystemPrompt());
         // 编号接着 BuildSystemPrompt 往下排（那边最后一条是篇幅档位 7）
         sb.AppendLine("8. 这是同一个弹窗里的追问：用户已经看过上面的回答，直接接着答；" +
-                      "不要再重复解释被查的词，也不要重新自我介绍。");
+                      "不重复解释，也不要重新自我介绍。");
         return sb.ToString();
     }
 
