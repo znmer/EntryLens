@@ -94,7 +94,7 @@ EntryLens/
   ResultPopupWindow.*        不抢焦点结果弹窗：Markdown 流式渲染、拖动/缩放/复制/点击原文编辑
   Services/
     AppPaths.cs              路径唯一出处：安装版 → 程序在 %LocalAppData%\EntryLens、配置与数据在 %AppData%\EntryLens；便携版 → 程序目录；ENTRYLENS_DATA 可覆盖
-    UpdateService.cs         自动更新（Velopack + GitHub Source）；只对安装版可用，环境变量 ENTRYLENS_UPDATE_SOURCE 可指向本地源自测
+    UpdateService.cs         自动更新（Velopack + COS 静态源）；只对安装版可用，环境变量 ENTRYLENS_UPDATE_SOURCE 可覆盖源
     Markdown/                 Typora 主题 → Markdown 排版
       TyporaThemeParser.cs    只认排版相关规则的迷你 CSS 解析器（颜色/字体/标题 em）
       MarkdownThemeCatalog.cs 扫描 %APPDATA%\Typora\themes 与 themes\，按修改时间缓存
@@ -238,14 +238,23 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - `EntryLens-win-Portable.zip`（便携包）
    - `EntryLens-<版本>-full.nupkg` + `releases.win.json` + `assets.win.json`（自动更新靠这几个，**必须一起上传**）
    - 目录里留着上一版 nupkg 时，`vpk` 会自动生成 `-delta.nupkg`（实测 1.1.0→1.1.1 只 409KB）。重打同一个版本号会报错，先删 `releases\` 或升版本。
-4. 想给安装加「选目录」这一步：`dev.bat wizard`。它把 `releases\EntryLens-win-Setup.exe` 拷进 `EntryLens.Setup\embed\`，编译 net48 向导，产出 `dist\EntryLens-Setup.exe`（约 158MB，和官方安装包差不多大，因为内嵌了同一个包）。
+   - **打包末尾会自动传更新源**：`pack` 跑完调 `tools/upload-updates.ps1`，把 `releases.win.json` + 本版 full/delta 传到 COS。上传失败只报一句提示，不让打包整体失败（包本身是好的，补传即可）。
+4. **更新源在哪**：客户端「检查更新」读的是腾讯云 COS 静态目录
+   `https://entrylens-1553053251.cos.ap-guangzhou.myqcloud.com/win/`
+   （桶 `entrylens-1553053251`，广州，标准存储、单 AZ、**公有读私有写**）。
+   - 为什么不是 GitHub：Velopack 的 `GithubSource` 要先请求 `api.github.com` 拿 `releases.win.json`，再跳 `github.com/.../releases/download/...` 下包。国内实测 api 通（1.3s）而下载域名 20s 超时（连 TCP 都握不上），检查更新必然失败。静态源只发普通 GET。
+   - 上传密钥在 **`%USERPROFILE%\.entrylens\cos.env`**（仓库外），里面两行 `COS_SECRET_ID` / `COS_SECRET_KEY`，用子账号 `workbuddy`，CAM 策略只授权这一个桶的读写与分片上传。
+   - **密钥一个字都不要进仓库**：仓库是公开的，腾讯云密钥有爬虫在扫。文件不存在时脚本跳过、退出码 0，别人 clone 下来照常能 `pack`，只是不上传。
+   - 换机器：在用户目录重建这个文件即可；密钥丢了去控制台给子账号重发一把，把新的写进去。
+   - 桶里只需要 `releases.win.json` + `*-full.nupkg` + `*-delta.nupkg`。历史版本的 full 留着（跨版本升级要用），一版 143MB，存储费一年不到一块钱。
+5. 想给安装加「选目录」这一步：`dev.bat wizard`。它把 `releases\EntryLens-win-Setup.exe` 拷进 `EntryLens.Setup\embed\`，编译 net48 向导，产出 `dist\EntryLens-Setup.exe`（约 158MB，和官方安装包差不多大，因为内嵌了同一个包）。
    - **顺序不能反**：先 `pack` 再 `wizard`，否则内嵌的是上一版安装包，用户装出来还是旧版本。
    - **`wizard` 里必须 `-t:Rebuild`**：换了 `embed\` 里的 150MB 包之后，增量编译会认为资源没变直接跳过，产物还是旧包、体积也几乎不变（实测差 12KB 就能看出来）。踩过一次，装出来版本号对不上。
    - 自查：`dist\EntryLens-Setup.exe --shot <png>` 拍第一屏；`--shotdone <png> [目录]` 拍「安装完成」那屏（不真装）；`--shortcut "<目录>" <1|0>` 只跑勾选项那步；`--auto "<目录>" "<结果文件>"` 不点界面直接装一遍，结果文件里写「成功：<目录>」或失败原因。
    - **官方 `Setup.exe` 不接受自定义目录**（它永远装 `%LocalAppData%\EntryLens`）；只有 `--installto` 参数能改。向导干的就是把这个参数包成界面，同时读卸载项的 `InstallLocation` 作为默认值——否则用户重装一次就在机器上留两份。
    - 界面只有两屏：装到哪 / 安装完成。**别往里加说明文字**（用户明确要求过）。完成屏的两个勾选项：桌面快捷方式默认勾、立即启动默认不勾。
    - 桌面快捷方式：Velopack 没有关掉它的参数（`Setup.exe` 只认 `--silent/-v/-l/-t`），所以安装时它一定会建。向导的做法是装完之后按勾选**补建或删除** `桌面\EntryLens.lnk`，补建走 `WScript.Shell` COM（`Type.GetTypeFromProgID` + 反射，net48 别用 dynamic）。
-5. 本地 `git commit`；上传 Release：
+6. 本地 `git commit`；上传 Release：
    - `git push`（`github.com:443` 时好时坏，不行走 Git Data API）。
    - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。
    - **只传 zip 不传 nupkg，自动更新就查不到。** 客户端靠 `releases.win.json` 找包。
@@ -253,17 +262,22 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - **`releases\EntryLens-win-Setup.exe` 不要上传**。它是 Velopack 的官方静默安装器，只作为向导的 `embed\` 内嵌源（`vpk pack` 一定会生成，删不掉）。它不给选目录，一旦和 `EntryLens-Setup.exe` 并列挂在 Release 上，用户点错就直接装进 `%LocalAppData%`，以为是「安装位置没得选」。1.1.7 踩过一次，v1.1.7 的那个资产已删。
    - `EntryLens-win-Portable.zip` 同样不上传：vpk 生成的便携包，内容和我们的绿色包重复，白占 149MB 的下载页位置。
    - 上传清单固定 7 个：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`。用 `vpk upload github` 会自动带上那两个，事后必须 `gh release delete-asset` 删掉。
-6. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
+7. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
 
 ### 更新链路怎么自测（不发 Release）
 
 ```bash
-# 1) 本地起一个源（releases 目录）
+# 1) 指向真实 COS 源（和线上同一条链路）
+ENTRYLENS_UPDATE_SOURCE="https://entrylens-1553053251.cos.ap-guangzhou.myqcloud.com/win/" \
+  publish/EntryLens.exe --updatetest
+# 2) 只验本地源（releases 目录），不占带宽
 ENTRYLENS_UPDATE_SOURCE="D:/.../EntryLens/releases" publish/EntryLens.exe --updatetest
-# 2) 想连"替换 + 重启"一起验：加 ENTRYLENS_UPDATE_APPLY=1
+# 3) 想连"替换 + 重启"一起验：加 ENTRYLENS_UPDATE_APPLY=1
 ```
 
-`--updatetest` 只写日志不建窗口。日志里看 `更新自测：发现新版本 X` / `下载完成`。
+`--updatetest` 只写日志不建窗口，且**只对安装版有效**：`publish\` 里没有 `Update.exe`，会直接打印「不是安装版，跳过」。日志里看 `更新自测：发现新版本 X` / `已是最新，无可用更新` / `下载完成`。
+
+不装客户端也能验 COS 源本身，三条 curl 够：feed 匿名 200、响应头有 `Accept-Ranges: bytes`、带 `Range: 0-1023` 请求回 206。再补一步：下回 delta 算 SHA256，和 `releases.win.json` 里的 `SHA256` 逐字比。
 验证数据安全：更新后在 `%AppData%\EntryLens\` 放一个标记文件，重跑一次更新，标记还在就说明更新链正常；再跑一次 `Setup.exe --silent`，标记仍在才说明「覆盖安装」也安全（1.1.2 及更早不成立，数据在安装目录里时会被清掉）。
 
 > 用户要求：**小改动不推送，攒到重大改动再推**。

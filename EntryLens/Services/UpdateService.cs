@@ -2,12 +2,12 @@ using System.Reflection;
 using Serilog;
 using Velopack;
 using Velopack.Locators;
-using Velopack.Sources;
 
 namespace EntryLens.Services;
 
 /// <summary>
-/// 自动更新（Velopack）：更新源是 GitHub Release，下载与替换由 Update.exe 完成。
+/// 自动更新（Velopack）：更新源是自建静态目录（腾讯云 COS，匿名只读），
+/// 下载与替换由 Update.exe 完成。
 ///
 /// 只在<b>安装版</b>可用。直接跑 publish 目录（开发、便携包解压）时没有 Update.exe，
 /// <see cref="CanUpdate"/> 为 false，界面隐藏更新入口。
@@ -19,10 +19,18 @@ namespace EntryLens.Services;
 /// </summary>
 public sealed class UpdateService
 {
-    private const string RepoUrl = "https://github.com/znmer/EntryLens";
+    /// <summary>
+    /// 静态更新源。桶里放 <c>releases.win.json</c> 与本版 <c>*.nupkg</c>，匿名可读。
+    ///
+    /// 为什么不直接用 GitHub：Velopack 的 GithubSource 要先请求 api.github.com 拿
+    /// releases.win.json，再去 github.com/.../releases/download/... 下包。国内实测
+    /// api 通（1.3s）而下载域名超时（20s，连 TCP 都握不上），检查更新必然失败。
+    /// 静态源只发普通 GET，没有这一步跳转。
+    /// </summary>
+    private const string StaticFeedUrl = "https://entrylens-1553053251.cos.ap-guangzhou.myqcloud.com/win/";
 
     /// <summary>
-    /// 检查超时。GitHub 的下载域名在部分网络下会一路卡到 HttpClient 默认的 100 秒，
+    /// 检查超时。网络差时请求会一路卡到 HttpClient 默认的 100 秒，
     /// 期间界面只能干等——8 秒还没回就当失败，让用户看到一句准话。
     /// </summary>
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(8);
@@ -38,11 +46,10 @@ public sealed class UpdateService
 
         try
         {
-            // 调试/自测时可指向本地目录或自建 HTTP 源，正式行为仍走 GitHub Release。
-            // 国内直连 GitHub 的下载域名常常不通，换成自建源是唯一可靠的办法。
+            // 调试/自测时可用环境变量指向本地目录或别的 HTTP 源，正式行为走自建静态源。
             var overrideSource = Environment.GetEnvironmentVariable("ENTRYLENS_UPDATE_SOURCE");
             _manager = string.IsNullOrWhiteSpace(overrideSource)
-                ? new UpdateManager(new GithubSource(RepoUrl, null, false))
+                ? new UpdateManager(StaticFeedUrl)
                 : new UpdateManager(overrideSource);
         }
         catch (Exception ex)

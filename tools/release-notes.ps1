@@ -1,4 +1,4 @@
-# 从 CHANGELOG.md 抽出当前版本那一节，写成 Velopack 认识的 release notes。
+﻿# 从 CHANGELOG.md 抽出当前版本那一节，写成 Velopack 认识的 release notes。
 #
 # vpk pack --releaseNotes 会把文件内容塞进 releases.win.json，
 # 客户端读 update.TargetFullRelease.NotesMarkdown 就能显示「更新内容」。

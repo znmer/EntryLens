@@ -181,6 +181,12 @@ for %%f in ("releases\EntryLens-win-Portable.zip") do echo ÈßÓà±ãĞ¯°ü£¨ÓëÂÌÉ«°üÖ
 if exist "releases\EntryLens-%VER%-Setup.exe" (
   for %%f in ("releases\EntryLens-%VER%-Setup.exe") do echo °²×°°ü£¨¾ÉÃüÃû£©£º%%~ff  %%~zf ×Ö½Ú
 )
+
+echo.
+echo === ÉÏ´«µ½ COS ¸üĞÂÔ´ ===
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\upload-updates.ps1" -Version %VER%
+if not "%errorlevel%"=="0" echo [x] ÉÏ´«Ã»³É¹¦£¬¿Í»§¶Ë²é²»µ½±¾°æ
+
 exit /b 0
 
 :pack_fail
