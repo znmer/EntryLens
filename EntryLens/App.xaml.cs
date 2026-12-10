@@ -783,20 +783,22 @@ public partial class App : Application
                 await Task.Delay(150);
                 Log.Information("UI 自检·弹窗栈选区：{Text}", stack.TryGetSelectedText() ?? "(空)");
 
-                stack.HandleOutsideClick(p3);
+                // 弹窗默认不再「点外部关闭」，只能显式关：自检也必须主动关，
+                // 否则留下的层会一直压在最前面，挡住后面主窗口的截图
+                stack.CloseWindow(p3);
                 await Task.Delay(250);
                 Log.Information("UI 自检·关闭一层后剩余={Count}", stack.Windows.Count);
 
                 if (stack.Top is { } top2)
                 {
-                    stack.HandleOutsideClick(top2);
+                    stack.CloseWindow(top2);
                     await Task.Delay(250);
                 }
                 Log.Information("UI 自检·关闭两层后剩余={Count}", stack.Windows.Count);
 
                 if (stack.Top is { } top1)
                 {
-                    stack.HandleOutsideClick(top1);
+                    stack.CloseWindow(top1);
                     await Task.Delay(250);
                 }
                 Log.Information("UI 自检·关闭三层后剩余={Count}", stack.Windows.Count);
@@ -879,12 +881,12 @@ public partial class App : Application
 
             popup.Close();
 
-            // ⑦ 点击弹窗外部应自动关闭（0.11.3 把 WH_MOUSE_LL 挪到独立线程，这里做回归）
+            // ⑦ 点击弹窗外部：默认不再自动关闭，这里验证「没被关掉」，然后主动收拾
             try
             {
                 var awayStack = _provider!.GetRequiredService<ResultPopupStack>();
                 var away = awayStack.Create("点击外部关闭检查");
-                away.SetSource("点击弹窗外应自动关闭");
+                away.SetSource("默认点外部不关闭");
                 awayStack.Show(away, 640, 420);
                 await Task.Delay(400);
 
@@ -896,8 +898,13 @@ public partial class App : Application
                 SendMouseButton(down: false);
                 await Task.Delay(450);
 
-                Log.Information("UI 自检·点击外部关闭：{Result}（钩子线程独立于 UI）",
-                    away.IsClosed ? "生效" : "未生效");
+                Log.Information("UI 自检·点击外部关闭（默认关）：{Result}（期望未被关闭）",
+                    away.IsClosed ? "被关闭" : "未生效");
+
+                // 它不会自己走，必须显式关，否则后面截主页时一直挡在最前面
+                awayStack.CloseWindow(away);
+                await Task.Delay(250);
+                Log.Information("UI 自检·主动关闭后剩余={Count}", awayStack.Windows.Count);
             }
             catch (Exception ex)
             {

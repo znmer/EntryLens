@@ -718,19 +718,15 @@ public partial class ResultPopupWindow : Window
         ? SourceInfoGlyph.Text
         : "";
 
-    /// <summary>点齿轮：先关掉弹窗，再把主窗口摆到对应页（模型答案去模型页，词条去词典页）。</summary>
+    /// <summary>
+    /// 点齿轮：把主窗口摆到对应页（模型答案去模型页，词条去词典页），弹窗不动。
+    ///
+    /// 原先会先关掉弹窗——用户改完设置回来，答案和追问都没了，等于罚他一次。
+    /// 弹窗是 Topmost 且不抢焦点，主窗口在它后面照常可操作。
+    /// </summary>
     private void SettingsBtn_Click(object sender, RoutedEventArgs e)
     {
         var key = _answerSource == AnswerSource.Dictionary ? "dict" : "model";
-
-        if (Manager is not null)
-            Manager.CloseWindow(this);
-        else
-        {
-            UninstallClickAwayHook();
-            Hide();
-        }
-
         SettingsRequested?.Invoke(key);
     }
 

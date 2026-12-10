@@ -221,8 +221,9 @@ public sealed class AppSettings
     /// <summary>
     /// 自动更新：启动时检查，查到就在后台下好并装上，下次打开就是新版，中间不打扰。
     /// 关掉后仍然检查，但改成弹窗问一句，装不装由用户自己定。
+    /// 默认关：后台替换正在跑的程序，得用户自己点同意。
     /// </summary>
-    public bool AutoUpdate { get; set; } = true;
+    public bool AutoUpdate { get; set; }
 
     /// <summary>
     /// 用户点过「忽略此次更新」的版本（形如 1.1.9）。

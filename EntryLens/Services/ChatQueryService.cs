@@ -357,7 +357,7 @@ public sealed class ChatQueryService : IQueryService
             if (probe.IsSuccessStatusCode)
             {
                 Log.Information("试用通道自检通过：{Endpoint}", endpoint);
-                return (true, "试用通道正常，直接划词就能查。");
+                return (true, "试用通道正常。");
             }
 
             var status = (int)probe.StatusCode;

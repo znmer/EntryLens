@@ -99,8 +99,10 @@ public partial class MainWindow : FluentWindow
         _tray.DiagnosticRequested += ExportDiagnostics;
         _tray.ExitRequested += ExitApp;
 
-        // 首次运行（没有 Key）直接把用户送到「模型」页，省得自己找
-        NavList.SelectedIndex = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey) ? 2 : 0;
+        // 一律从「常规」开始。默认源是试用通道，没有 Key 也能直接用，
+        // 首跑就把人扔到「模型」页只会让人以为还得配什么。
+        // 真的查不了时，取词链路会自己把「模型」页摆到前面（见 _coordinator.SettingsRequested）。
+        NavList.SelectedIndex = 0;
 
         // 热键、鼠标钩子、主题监听都依赖窗口句柄，等就绪后注册
         SourceInitialized += (_, _) =>

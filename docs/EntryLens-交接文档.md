@@ -140,13 +140,13 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
    - 排查取词问题先看日志：`取词开始：前台进程=xxx(pid)`、`L1 UIA：命中/未命中`、`L2 剪贴板：...`。
    - Chromium/Electron 的 UIA 提供器懒加载，所以 L1 失败会隔 120ms 再查一次。
    - 模拟 Ctrl+C 前会等 Ctrl/Alt/Shift/Win 物理松开（热键回调时用户常还按着）。
-2. **弹窗栈**：每次查询新建 `ResultPopupWindow` 叠加（级联偏移 28/30 DIP），只有最上层装"点外部关闭"全局鼠标钩子；点一次关一层；每层 ✕ 只关自己。栈里只剩最后一层时关闭改为 `Hide()` 留用（`OfferSpare/PoolForReuse/ResetForReuse`），下次查询直接复用，省掉建窗 75~150ms；`CloseAll()` 期间用 `_suppressPooling` 保证真的关掉。
+2. **弹窗栈**：每次查询新建 `ResultPopupWindow` 叠加（级联偏移 28/30 DIP），只有最上层装"点外部关闭"全局鼠标钩子（`ClickOutsideToClose` 默认关，正常情况下不装，用户只能点 ✕）；顶栏齿轮**不关窗**——只把主窗口摆到对应页，回来答案和追问还在；点一次关一层；每层 ✕ 只关自己。栈里只剩最后一层时关闭改为 `Hide()` 留用（`OfferSpare/PoolForReuse/ResetForReuse`），下次查询直接复用，省掉建窗 75~150ms；`CloseAll()` 期间用 `_suppressPooling` 保证真的关掉。
 3. **不抢焦点弹窗**：`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` + `SW_SHOWNOACTIVATE`；点外部用 `WH_MOUSE_LL` 判定。编辑原文时会临时去掉 `NOACTIVATE` 以拿键盘。
 4. **截图框选窗**：`AllowsTransparency=True` + 背景 `#01000000`（alpha=1，肉眼不可见但能命中鼠标；alpha=0 会整窗穿透）。顶部提示条 `IsHitTestVisible=False`，按光标所在显示器居中。
 5. **识别引擎**：只剩微信 OCR（默认）/ RapidOCR。系统 OCR、视觉模型已在 0.9.3 移除；`ImageRecognitionMode` 旧枚举值只为兼容老配置，`AppSettings.Load()` 会统一迁移到 `WeChatOcr`。
 6. **热键**：NHotkey 注册。捕获对话框里 Alt 组合键必须走 `e.SystemKey`（`e.Key==Key.System` 时真实键在 SystemKey），换算逻辑抽在 `HotKeyCaptureLogic.TryCapture`。
 7. **单实例**：`Local\EntryLens.SingleInstance` Mutex + `FindWindow("EntryLens")` + 自定义消息 `EntryLens.ShowWindow` 唤醒已有实例。
-8. **界面结构（0.10.0 起）**：只有一个窗口（`MainWindow` 外壳），左侧 `ListBox` 当标签栏、右侧 `ContentControl` 放页面。页面是 `UserControl`（`Views/`），由 DI 以 Transient 注册、`MainWindow` 用字典缓存复用（历史页要保留选中项）。页面**只改配置并触发 `SettingsChanged`**，主题/热键/鼠标钩子的重新应用统一在 `MainWindow.ApplyAll()` 里做——不要在各页面里自己注册热键。
+8. **界面结构（0.10.0 起）**：只有一个窗口（`MainWindow` 外壳），左侧 `ListBox` 当标签栏、右侧 `ContentControl` 放页面。页面是 `UserControl`（`Views/`），由 DI 以 Transient 注册、`MainWindow` 用字典缓存复用（历史页要保留选中项）。起始页固定 `general`，不再按「有没有 Key」跳「模型」页（默认源是试用通道，没 Key 也能用；真查不了时取词链路会自己跳过去）。页面**只改配置并触发 `SettingsChanged`**，主题/热键/鼠标钩子的重新应用统一在 `MainWindow.ApplyAll()` 里做——不要在各页面里自己注册热键。
    外壳是**三列**：`NavColumn`（默认 232，Min 180 / Max 420）+ 7px 分割列 + 内容列。分割列里 1px 线贴左（与色差缝对齐）+ 透明 `GridSplitter`；`GridSplitter` 必须直接挂在被它调整的那个 Grid 上，套嵌套 Grid 会「能按能捕获但拖不动」。宽度松手写 `NavWidth`。
 9. **保存策略**：没有「保存」按钮。开关/下拉即时写盘；文本框失焦校验后写盘，非法值回滚并提示。新增设置项时记得在写盘处清 `IMemoryCache`（换厂商/模型/Key/提示词会让旧答案失效）。
 10. **多服务商（1.1.4 起）**：`Services/ProviderCatalog.cs` 是唯一出处，界面只暴露「服务商 + 模型」。
@@ -191,6 +191,7 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
 | `Theme` | `System` | 界面主题：`System` / `Light` / `Dark` |
 | `NavWidth` | 232 | 主界面左侧标签栏宽度（拖分割条后记忆，180~420，越界回落 232） |
 | `HistoryListWidth` | 310 | 历史页列表宽度（拖分割条后记忆，120~640，越界回落 310） |
+| `AutoUpdate` | false | 自动更新：启动时检查并**静默**装好。关掉仍检查，改成弹窗问一句。默认关——后台替换正在运行的程序得用户点头 |
 | `AutoStart` / `StartMinimized` | false / false | 开机自启 / 自启后进托盘 |
 
 ## 7. 验证与排障

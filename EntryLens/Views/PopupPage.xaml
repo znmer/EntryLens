@@ -1,8 +1,9 @@
-<UserControl x:Class="EntryLens.Views.PopupPage"
+﻿<UserControl x:Class="EntryLens.Views.PopupPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:mdx="clr-namespace:MdXaml;assembly=MdXaml">
+             xmlns:mdx="clr-namespace:MdXaml;assembly=MdXaml"
+             xmlns:controls="clr-namespace:EntryLens.Views.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
         <StackPanel>
 
@@ -67,7 +68,10 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="流式输出" Style="{StaticResource SettingTitle}"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="流式输出" Style="{StaticResource SettingTitle}"/>
+                            <controls:HintMark Margin="6,0,0,0" Hint="回答将更快地逐字出现。"/>
+                        </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" x:Name="StreamSwitch"
                                          VerticalAlignment="Center" Margin="16,0,0,0"
                                          Checked="Stream_Changed" Unchecked="Stream_Changed"/>
