@@ -73,7 +73,7 @@ public sealed class ChatQueryService : IQueryService
             return;
 
         throw new TimeoutException(
-            $"等了 {RequestTimeout.TotalSeconds:F0} 秒还没有完整响应，已中断。" +
+            $"等了 {RequestTimeout.TotalSeconds:F0} 秒仍未收到完整响应，已中断。" +
             (_settings.Provider.IsLocal
                 ? "本地模型可以换更小的模型，或在 Ollama 里先预热一次。"
                 : "回答太长时可以调小「回答最大长度」，或换个更快的模型。"), ex);
@@ -254,7 +254,7 @@ public sealed class ChatQueryService : IQueryService
                 return await ProbeDemoAsync(endpoint, ct);
 
             if (string.IsNullOrWhiteSpace(key) && _settings.Provider.NeedsKey)
-                return (false, "还没有填写 API Key。");
+                return (false, "尚未填写 API Key。");
 
             if (!Uri.TryCreate(endpoint, UriKind.Absolute, out _))
                 return (false, "接口地址格式不正确，需要 http(s) 开头的完整地址。");
@@ -315,7 +315,7 @@ public sealed class ChatQueryService : IQueryService
 
             var model = _settings.TextModel;
             if (string.IsNullOrWhiteSpace(model))
-                return (false, "还没有填写模型名。");
+                return (false, "尚未填写模型名。");
 
             using var probe = await PostAsync(
                 endpoint, key, model,

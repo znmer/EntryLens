@@ -76,7 +76,6 @@ SELECT * FROM orders WHERE id = 1;
         ZoomBox.SelectedIndex = NearestZoomIndex(_settings.PopupZoom);
 
         ClickAwaySwitch.IsChecked = _settings.ClickOutsideToClose;
-        UpdateClickAwayWarning();
 
         StreamSwitch.IsChecked = _settings.StreamOutput;
 
@@ -145,16 +144,7 @@ SELECT * FROM orders WHERE id = 1;
 
         _settings.ClickOutsideToClose = ClickAwaySwitch.IsChecked == true;
         _settings.Save();
-        UpdateClickAwayWarning();
         SettingsChanged?.Invoke();
-    }
-
-    private void UpdateClickAwayWarning()
-    {
-        var on = ClickAwaySwitch.IsChecked == true;
-        var visibility = on ? Visibility.Collapsed : Visibility.Visible;
-
-        ClickAwayWarningText.Visibility = visibility;
     }
 
     private void Stream_Changed(object sender, RoutedEventArgs e)

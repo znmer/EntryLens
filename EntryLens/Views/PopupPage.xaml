@@ -60,11 +60,6 @@
                                          Checked="ClickAway_Changed" Unchecked="ClickAway_Changed"/>
                     </Grid>
 
-                    <TextBlock x:Name="ClickAwayWarningText" Margin="16,0,16,14"
-                               Style="{StaticResource SettingDescription}"
-                               Visibility="Collapsed"
-                               Text="已关闭：之后只能点右上角 ✕ 关闭查询页。"/>
-
                     <Border Style="{StaticResource CardDivider}"/>
 
                     <Grid Margin="16,14">

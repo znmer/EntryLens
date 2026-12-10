@@ -51,8 +51,8 @@ public partial class DictionaryPage : UserControl
 
         if (!available)
         {
-            StatusText.Text = "还没有选择词库";
-            PathText.Text = "选好之前，查询一律走模型";
+            StatusText.Text = "还未选择词库";
+            PathText.Text = "";
             return;
         }
 
@@ -85,16 +85,14 @@ public partial class DictionaryPage : UserControl
 
     private void UpdateOffHint()
     {
-        if (_settings.UseLocalDictionary && _dictionary.IsAvailable)
+        // 只有「没有词库、开关点不动」这一种情况需要一句话，其余状态看开关就够
+        if (_dictionary.IsAvailable)
         {
             OffHint.Visibility = Visibility.Collapsed;
             return;
         }
 
-        OffHint.Text = _dictionary.IsAvailable
-            ? "已关闭：选中单词也走模型，回答更贴上下文，代价是要等一会儿。"
-            : "还没选词库，这一项目前没有作用。";
-
+        OffHint.Text = "先选择或下载词库。";
         OffHint.Visibility = Visibility.Visible;
     }
 
@@ -178,6 +176,7 @@ public partial class DictionaryPage : UserControl
         ProgressPanel.Visibility = Visibility.Visible;
         // 进度必须打在包名上：以后列表变长，用户得知道自己在等哪一个
         DownloadDesc.Text = package.Name;
+        DownloadDesc.Visibility = Visibility.Visible;
         ReportProgress(new DownloadProgress(0, package.DownloadBytes, "连接中"));
 
         var progress = new Progress<DownloadProgress>(ReportProgress);
@@ -243,7 +242,10 @@ public partial class DictionaryPage : UserControl
         DownloadBtn.IsEnabled = !running;
         PickBtn.IsEnabled = !running;
         CancelBtn.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        DownloadTitle.Text = running ? "正在下载" : "一键下载并装好";
+        DownloadTitle.Text = running ? "正在下载" : "ECDICT 英汉词库";
+
+        if (!running)
+            DownloadDesc.Visibility = Visibility.Collapsed;
     }
 
     #endregion

@@ -1,7 +1,8 @@
 <UserControl x:Class="EntryLens.Views.GeneralPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:EntryLens.Views.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="36,30,36,36">
         <StackPanel>
 
@@ -66,10 +67,10 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
+                        <StackPanel Orientation="Horizontal">
                             <TextBlock Text="自动更新" Style="{StaticResource SettingTitle}"/>
-                            <TextBlock Style="{StaticResource SettingDescription}"
-                                       Text="启动时检查，有新版本就在后台装好，下次打开就是新版。"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                              Hint="出现新版时后台静默更新。"/>
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" x:Name="AutoUpdateSwitch"
                                          VerticalAlignment="Center" Margin="16,0,0,0"
@@ -85,7 +86,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="版本" Style="{StaticResource SettingTitle}"/>
+                            <TextBlock x:Name="VersionLabel" Text="版本" Style="{StaticResource SettingTitle}"/>
                             <TextBlock x:Name="UpdateStatusText" Style="{StaticResource SettingDescription}"/>
                         </StackPanel>
                         <ui:Button Grid.Column="1" x:Name="ManualDownloadBtn" Content="下载页"

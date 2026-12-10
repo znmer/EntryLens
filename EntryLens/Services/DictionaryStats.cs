@@ -44,7 +44,7 @@ public sealed record DictionaryStatsReport(
 
         if (Total == 0)
         {
-            sb.AppendLine("历史里还没有查询记录，先正常用几天再看。");
+            sb.AppendLine("历史中暂无查询记录，使用几天后再看。");
             return sb.ToString();
         }
 

@@ -70,6 +70,8 @@ public partial class GeneralPage : UserControl
         AutoUpdateSwitch.IsChecked = _settings.AutoUpdate;
         _loading = false;
 
+        VersionLabel.Text = $"版本 {_updates.Update.CurrentVersion}";
+
         if (!_updates.Update.CanUpdate)
         {
             // 绿色包没有 Update.exe，「自动更新」这一行摆着也开不了，撤掉；
@@ -78,7 +80,7 @@ public partial class GeneralPage : UserControl
             UpdateDivider.Visibility = Visibility.Collapsed;
             UpdateButton.Visibility = Visibility.Collapsed;
             ManualDownloadBtn.Visibility = Visibility.Visible;
-            SetStatus($"v{_updates.Update.CurrentVersion} · 绿色包不参与自动更新，装安装版后可用");
+            SetStatus("绿色包不参与自动更新，装安装版后可用");
             return;
         }
 
