@@ -179,11 +179,6 @@ public partial class ModelPage : UserControl
             }
         }
 
-        // 本地模型思考也占 token，默认 400 常常「想完了、正文没了」。切过来时抬到 2000，
-        // 云端仍沿用用户原来的设置——不要在用户没察觉时改云端的花费习惯。
-        if (provider.IsLocal && _settings.MaxTokens < 1000)
-            _settings.MaxTokens = 2000;
-
         LoadInterface();
         LoadAnswer();
         Commit($"已切换到 {provider.Name}");
@@ -521,8 +516,6 @@ public partial class ModelPage : UserControl
     {
         _loading = true;
 
-        MaxTokensBox.Text = _settings.MaxTokens.ToString();
-
         LanguageBox.SelectedIndex = _settings.AnswerLanguage == AnswerLanguage.English ? 1 : 0;
         StyleBox.SelectedIndex = (int)_settings.AnswerStyle;
         CustomPromptBox.Text = _settings.CustomPrompt ?? string.Empty;
@@ -576,25 +569,6 @@ public partial class ModelPage : UserControl
         _settings.SetKey(_settings.ProviderId, value);
         KeyHintMark.Hint = BuildKeyHint(_settings.Provider);
         Commit(string.IsNullOrWhiteSpace(value) ? "Key 已清空" : "Key 已更新");
-    }
-
-    private void MaxTokens_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (_loading)
-            return;
-
-        if (!int.TryParse(MaxTokensBox.Text.Trim(), out var value) || value is < 50 or > 8000)
-        {
-            SetTestResult("回答长度需要 50 到 8000 之间的整数。", State.Warning);
-            MaxTokensBox.Text = _settings.MaxTokens.ToString();
-            return;
-        }
-
-        if (value == _settings.MaxTokens)
-            return;
-
-        _settings.MaxTokens = value;
-        Commit("回答长度已更新");
     }
 
     private void CustomPrompt_LostFocus(object sender, RoutedEventArgs e)

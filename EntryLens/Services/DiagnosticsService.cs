@@ -60,7 +60,6 @@ public sealed class DiagnosticsService
                 ApiKey = string.IsNullOrWhiteSpace(_settings.EffectiveApiKey) ? "" : "***",
                 _settings.TextModel,
                 _settings.ImageRecognition,
-                _settings.MaxTokens,
                 _settings.AnswerLanguage,
                 CustomPrompt = string.IsNullOrWhiteSpace(_settings.CustomPrompt) ? "" : "***",
                 _settings.PopupZoom,

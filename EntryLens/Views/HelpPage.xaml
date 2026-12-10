@@ -115,12 +115,8 @@
                         <Image x:Name="AppIcon" Width="40" Height="40"
                                RenderOptions.BitmapScalingMode="HighQuality"/>
                         <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="EntryLens" FontSize="16" FontWeight="SemiBold"/>
-                                <controls:HintMark Margin="6,0,0,0"
-                                                   Hint="Windows 划词 AI 查询工具：选中就能问，答案就在鼠标旁边。作者 ZNmer。截图识别只用本机引擎，图片不出本机；只有文字会发给「模型」页配置的接口。"/>
-                            </StackPanel>
-                            <TextBlock Text="选中就能问，答案就在鼠标旁边" FontSize="12" Margin="0,3,0,0"
+                            <TextBlock Text="EntryLens" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock Text="选中即答" FontSize="12" Margin="0,3,0,0"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
                         <TextBlock Grid.Column="2" x:Name="VersionText"
@@ -137,12 +133,6 @@
                         <ui:HyperlinkButton Content="xzephyr@foxmail.com" Margin="14,0,0,0"
                                             Click="MailBtn_Click"/>
                     </StackPanel>
-
-                    <Border Style="{StaticResource CardDivider}"/>
-
-                    <TextBlock Margin="16,11,16,13" FontSize="11.5" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="词库可选用 ECDICT（MIT 协议）。界面基于 WPF-UI，Markdown 渲染用 MdXaml。"/>
                 </StackPanel>
             </Border>
 

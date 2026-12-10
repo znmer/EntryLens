@@ -9,7 +9,7 @@
             <TextBlock Text="词典" Style="{StaticResource PageTitle}"/>
 
             <!-- 能力边界要先说清楚：选中的是中文或整句时，查词库不会有结果 -->
-            <TextBlock x:Name="EnglishOnlyHint" Margin="2,6,0,0"
+            <TextBlock Margin="2,6,0,0"
                        Style="{StaticResource SettingDescription}"
                        TextWrapping="Wrap"
                        Text="目前只支持英文单词。"/>
@@ -22,60 +22,11 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="优先查本地词库" Style="{StaticResource SettingTitle}"/>
-                        <ui:ToggleSwitch Grid.Column="1" x:Name="DictionarySwitch"
-                                         VerticalAlignment="Center" Margin="16,0,0,0"
-                                         Checked="Dictionary_Changed" Unchecked="Dictionary_Changed"/>
-                    </Grid>
-
-                    <TextBlock x:Name="OffHint" Margin="16,0,16,14"
-                               Style="{StaticResource SettingDescription}"
-                               TextWrapping="Wrap"
-                               Visibility="Collapsed"/>
-
-                    <Border Style="{StaticResource CardDivider}"/>
-
-                    <Grid Margin="16,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock x:Name="StatusText" Style="{StaticResource SettingTitle}"/>
-                            <TextBlock x:Name="PathText" Style="{StaticResource SettingDescription}"
-                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                       MaxWidth="480" HorizontalAlignment="Left"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0"
-                                    VerticalAlignment="Center">
-                            <ui:Button x:Name="PickBtn" Content="选择词库文件…" Height="32" MinWidth="112"
-                                       Click="PickBtn_Click"/>
-                            <ui:Button x:Name="ClearBtn" Content="移除" Height="32" MinWidth="64" Margin="8,0,0,0"
-                                       Visibility="Collapsed"
-                                       Click="ClearBtn_Click"/>
-                        </StackPanel>
-                    </Grid>
-
-                </StackPanel>
-            </Border>
-
-            <TextBlock Text="下载词库" Style="{StaticResource GroupTitle}" Margin="2,16,0,8"/>
-            <Border Style="{StaticResource SettingsCard}">
-                <StackPanel Margin="16,14">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="DownloadTitle" Style="{StaticResource SettingTitle}"
-                                           Text="ECDICT 英汉词库"/>
-                                <controls:HintMark Margin="6,0,0,0"
-                                                  Hint="使用 ECDICT 词库，GitHub 源，约 207 MB。"/>
-                            </StackPanel>
-                            <TextBlock x:Name="DownloadDesc" Style="{StaticResource SettingDescription}"
-                                       TextWrapping="Wrap" Visibility="Collapsed"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="DownloadTitle" Style="{StaticResource SettingTitle}"
+                                       Text="ECDICT 英汉词库"/>
+                            <controls:HintMark Margin="6,0,0,0"
+                                              Hint="使用 ECDICT 词库，GitHub 源，约 207 MB。"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button x:Name="DownloadBtn" Content="下载词库" Height="32" MinWidth="96"
@@ -86,19 +37,29 @@
                         </StackPanel>
                     </Grid>
 
-                    <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                    <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="16,0,16,14">
                         <ProgressBar x:Name="DownloadBar" Height="6" Minimum="0" Maximum="100"
                                      IsIndeterminate="False"/>
                         <TextBlock x:Name="ProgressText" Margin="0,6,0,0"
                                    Style="{StaticResource SettingDescription}"/>
                     </StackPanel>
+
+                    <Border x:Name="UseDivider" Style="{StaticResource CardDivider}"
+                            Visibility="Collapsed"/>
+
+                    <Grid x:Name="UseRow" Margin="16,14" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="优先查本地词库" Style="{StaticResource SettingTitle}"
+                                   VerticalAlignment="Center"/>
+                        <ui:ToggleSwitch Grid.Column="1" x:Name="DictionarySwitch"
+                                         VerticalAlignment="Center" Margin="16,0,0,0"
+                                         Checked="Dictionary_Changed" Unchecked="Dictionary_Changed"/>
+                    </Grid>
                 </StackPanel>
             </Border>
-
-            <TextBlock x:Name="HintText" Margin="18,12,18,0"
-                       Style="{StaticResource SettingDescription}"
-                       TextWrapping="Wrap"
-                       Visibility="Collapsed"/>
 
         </StackPanel>
     </ScrollViewer>

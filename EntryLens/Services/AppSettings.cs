@@ -143,9 +143,6 @@ public sealed class AppSettings
     /// <summary>文本模型（用于解释查询）。试用通道的 el-lite 是服务端别名，不代表具体模型。</summary>
     public string TextModel { get; set; } = "el-lite";
 
-    /// <summary>单次回答的最大 token 数。</summary>
-    public int MaxTokens { get; set; } = 400;
-
     // ===== 回答（用户可调） =====
 
     /// <summary>回答语言。</summary>

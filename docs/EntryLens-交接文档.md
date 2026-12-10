@@ -84,8 +84,8 @@ EntryLens/
   Views/                     七个内容页（Transient，由 MainWindow 缓存复用）
     GeneralPage.*            常规：自启、最小化、主题、日志/诊断/程序文件夹与数据文件夹
     PopupPage.*              查询页：弹窗字号/尺寸、点击外部关闭、流式输出、Markdown 主题与预览
-    ModelPage.*              模型：端点/Key/模型/MaxTokens/测试/语言/提示词、截图识别引擎（失焦保存）
-    DictionaryPage.*         词典：选词库文件、开关、词条数与路径、更换/移除
+    ModelPage.*              模型：端点/Key/模型/测试/语言/提示词、截图识别引擎（失焦保存）
+    DictionaryPage.*         词典：一键下载 ECDICT（唯一来源）、下载后出现的使用开关
     HotkeyPage.*             热键：键盘组合键、鼠标触发
     HistoryPage.*            历史：列表 + 搜索 + Markdown 详情 + 重查/复制/删除/清空
     HelpPage.*               帮助：四步上手、常见问题、关于
@@ -180,7 +180,6 @@ dev.bat                      build / run / publish / pack（Velopack 安装包�
 | `ApiKeys` | `{}` | 按厂商存的 Key（键 = `ProviderId`） |
 | `ApiKey` | "" | 只给「自定义」用；老配置的 Key 会迁进 `ApiKeys` |
 | `TextModel` | `deepseek-flash` | 文本模型 |
-| `MaxTokens` | 400 | 单次回答长度 |
 | `AnswerLanguage` | `Chinese` | 中文 / English |
 | `CustomPrompt` | "" | 追加到系统提示词 |
 | `ImageRecognition` | `WeChatOcr` | `WeChatOcr` / `RapidOcr` |

@@ -177,25 +177,8 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="回答最大长度" Style="{StaticResource SettingTitle}"/>
-                            <controls:HintMark Margin="6,0,0,0"
-                                               Hint="按 token 算，400 大致是一屏的量。设得太小会半句截断。"/>
-                        </StackPanel>
-                        <TextBox Grid.Column="1" x:Name="MaxTokensBox" Width="150" Margin="16,0,0,0"
-                                 VerticalAlignment="Center" LostFocus="MaxTokens_LostFocus"/>
-                    </Grid>
-
-                    <Border Style="{StaticResource CardDivider}"/>
-
-                    <Grid Margin="16,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="回答语言" Style="{StaticResource SettingTitle}"/>
-                        </StackPanel>
+                        <TextBlock Text="回答语言" Style="{StaticResource SettingTitle}"
+                                   VerticalAlignment="Center"/>
                         <ComboBox Grid.Column="1" x:Name="LanguageBox" Width="150" Margin="16,0,0,0"
                                   VerticalAlignment="Center" SelectionChanged="Language_Changed">
                             <ComboBoxItem Content="中文"/>

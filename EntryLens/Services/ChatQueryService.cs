@@ -76,7 +76,7 @@ public sealed class ChatQueryService : IQueryService
             $"等了 {RequestTimeout.TotalSeconds:F0} 秒仍未收到完整响应，已中断。" +
             (_settings.Provider.IsLocal
                 ? "本地模型可以换更小的模型，或在 Ollama 里先预热一次。"
-                : "回答太长时可以调小「回答最大长度」，或换个更快的模型。"), ex);
+                : "选中内容过长时会顶到等待上限，可以只选关键段落，或换个更快的模型。"), ex);
     }
 
     public ChatQueryService(AppSettings settings)
@@ -386,11 +386,16 @@ public sealed class ChatQueryService : IQueryService
     private async Task<HttpResponseMessage> PostAsync(
         string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
         bool stream, CancellationToken ct)
-        => await PostAsync(endpoint, apiKey, model, messages, stream, _settings.MaxTokens, ct);
+        => await PostAsync(endpoint, apiKey, model, messages, stream, maxTokens: null, ct);
 
+    /// <param name="maxTokens">
+    /// null = 不传上限，由服务商按模型默认值决定。正常查询一律传 null：
+    /// 设了值就会在到达上限时把答案拦腰截断，而用户无法预知哪个数字够用。
+    /// 只有连通性探测需要 1 个 token 这种显式上限。
+    /// </param>
     private async Task<HttpResponseMessage> PostAsync(
         string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
-        bool stream, int maxTokens, CancellationToken ct)
+        bool stream, int? maxTokens, CancellationToken ct)
     {
         var useThinking = _settings.Provider.DisableThinking;
         var useMaxCompletionTokens = _settings.Provider.PreferMaxCompletionTokens;
@@ -420,7 +425,7 @@ public sealed class ChatQueryService : IQueryService
 
     private async Task<HttpResponseMessage> SendAsync(
         string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
-        bool stream, int maxTokens, bool thinking, bool maxCompletionTokens, CancellationToken ct)
+        bool stream, int? maxTokens, bool thinking, bool maxCompletionTokens, CancellationToken ct)
     {
         using var request = BuildRequest(
             endpoint, apiKey, model, messages, stream, maxTokens, thinking, maxCompletionTokens);
@@ -430,7 +435,7 @@ public sealed class ChatQueryService : IQueryService
 
     private HttpRequestMessage BuildRequest(
         string endpoint, string apiKey, string model, IReadOnlyList<ChatTurn> messages,
-        bool stream, int maxTokens, bool thinking, bool maxCompletionTokens)
+        bool stream, int? maxTokens, bool thinking, bool maxCompletionTokens)
     {
         var body = new Dictionary<string, object?>
         {
@@ -442,10 +447,13 @@ public sealed class ChatQueryService : IQueryService
         };
 
         // OpenAI 的推理模型与 Kimi 都改成收 max_completion_tokens；DeepSeek 等仍用 max_tokens
-        if (maxCompletionTokens)
-            body["max_completion_tokens"] = maxTokens;
-        else
-            body["max_tokens"] = maxTokens;
+        if (maxTokens is { } limit)
+        {
+            if (maxCompletionTokens)
+                body["max_completion_tokens"] = limit;
+            else
+                body["max_tokens"] = limit;
+        }
 
         // 关思考模式：划词查询是「解释/提取」类格式型任务，官方建议关闭，
         // 直接出 content、跳过 reasoning_content，大幅降低首字延迟与 token。

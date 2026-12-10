@@ -22,8 +22,7 @@ public sealed record DictionaryPackage(
 /// <summary>
 /// 内置词库目录。
 ///
-/// 只有一项，但按「以后会加」的样子写：加词库只需往 <see cref="All"/> 里塞一条，
-/// 界面上的下拉列表会自动多出一项。
+/// 只有一项，界面直接下这一项，不再给用户挑。
 ///
 /// 为什么是 ECDICT：它的许可是 MIT，可以合法分发；MDX 那些（牛津、朗文）是有版权的，
 /// 只能让用户自己去找，程序不能碰。
@@ -40,6 +39,9 @@ public static class DictionaryCatalog
             216_765_132,
             "stardict.db"),
     ];
+
+    /// <summary>界面默认下载的那一本。</summary>
+    public static DictionaryPackage Default => All[0];
 }
 
 /// <summary>下载进度。<paramref name="Total"/> 为 0 表示服务器没给总量。</summary>

@@ -26,9 +26,9 @@ public sealed record DictionaryEntry(string Word, string? Phonetic, string Trans
 }
 
 /// <summary>
-/// 本地词典服务：查用户自己选的 ECDICT SQLite 词库。
+/// 本地词典服务：查词典页下载的 ECDICT SQLite 词库。
 ///
-/// 程序不自带词库。没选、选的文件不存在、或不是词库时 <see cref="IsAvailable"/> 为 false，
+/// 程序不自带词库。没下载、文件被删、或不是词库时 <see cref="IsAvailable"/> 为 false，
 /// 上层自动跳过本地词典、直接走 AI，主流程不受影响。
 /// </summary>
 public sealed class LocalDictionaryService
@@ -103,7 +103,7 @@ public sealed class LocalDictionaryService
 
     /// <summary>
     /// 检查一个文件是不是能用的词库，返回词条数；不是词库返回 null。
-    /// 用户点「选择词库文件」时用它当场校验，免得选错文件后一路降级到 AI 却看不出原因。
+    /// 下载完当场校验，免得装上一个打不开的文件后一路降级到 AI 却看不出原因。
     /// </summary>
     public static int? Inspect(string path)
     {

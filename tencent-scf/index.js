@@ -136,7 +136,8 @@ async function handle(req, res) {
     model: realModel(),
     messages,
     stream,
-    max_tokens: Math.min(num(payload.max_tokens, 600), MAX_TOKENS_CAP),
+    // 客户端不再发 max_tokens（截断用户看不到原因），这里统一按上限给足
+    max_tokens: MAX_TOKENS_CAP,
     temperature: clamp(num(payload.temperature, 0.7), 0, 1.5),
   };
 
