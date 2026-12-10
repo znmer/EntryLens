@@ -80,6 +80,9 @@ public partial class App : Application
     /// <summary>给已有实例发"显示窗口"消息（自定义窗口消息）。</summary>
     internal static readonly int WmShowMe = RegisterWindowMessage("EntryLens.ShowWindow");
 
+    /// <summary>给已有实例发"退出"消息：装好新版后要把还挂在托盘里的旧版请走。</summary>
+    internal static readonly int WmQuitMe = RegisterWindowMessage("EntryLens.Quit");
+
     /// <summary>全局服务定位（仅少量必要场景使用，业务代码一律走构造注入）。</summary>
     public static IServiceProvider Services =>
         ((App)Current)._provider ?? throw new InvalidOperationException("DI 容器尚未初始化。");
@@ -101,6 +104,126 @@ public partial class App : Application
             Log.Warning(ex, "唤醒已有实例失败");
         }
     }
+
+    /// <summary>
+    /// 请比本次更旧的实例退出。
+    ///
+    /// 装完安装版后，托盘里常常还挂着之前解压的绿色包（目录不同、版本更旧）。
+    /// 单实例锁会把刚装好的程序顶回去，用户看到的还是旧窗口——所以先请它们走。
+    /// 只动「版本严格更低 + 不是同一个 exe」的进程；同版本或更新的照旧唤醒。
+    /// </summary>
+    private static void RetireOlderInstances()
+    {
+        try
+        {
+            var ours = Environment.ProcessPath;
+            if (ours is null)
+                return;
+
+            if (!Version.TryParse(
+                    System.Diagnostics.FileVersionInfo.GetVersionInfo(ours).FileVersion, out var myVersion))
+                return;
+
+            var targets = new List<System.Diagnostics.Process>();
+
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("EntryLens"))
+            {
+                if (p.Id == Environment.ProcessId)
+                    continue;
+
+                string? path = null;
+                try
+                {
+                    path = p.MainModule?.FileName;
+                }
+                catch
+                {
+                    // 别的用户的进程读不到路径，跳过
+                }
+
+                if (path is null || string.Equals(path, ours, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!Version.TryParse(
+                        System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileVersion, out var v)
+                    || v >= myVersion)
+                    continue;
+
+                targets.Add(p);
+            }
+
+            if (targets.Count == 0)
+                return;
+
+            var ids = targets.Select(p => (uint)p.Id).ToHashSet();
+            EnumWindows((hwnd, _) =>
+            {
+                GetWindowThreadProcessId(hwnd, out var pid);
+                if (ids.Contains(pid))
+                    PostMessage(hwnd, (uint)WmQuitMe, nint.Zero, nint.Zero);
+                return true;
+            }, nint.Zero);
+
+            var versions = string.Join("、",
+                targets.Select(p =>
+                {
+                    try { return p.MainModule?.FileName ?? "?"; }
+                    catch { return "?"; }
+                }));
+
+            foreach (var p in targets)
+            {
+                if (!p.WaitForExit(3000))
+                    Log.Warning("旧实例 {Pid} 没在 3 秒内退出，仍按单实例处理", p.Id);
+                p.Dispose();
+            }
+
+            Log.Information("已请 {Count} 个更旧的实例退出：{Paths}", targets.Count, versions);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "清理旧实例失败，按单实例逻辑继续");
+        }
+    }
+
+    /// <summary>是否另有 EntryLens 进程活着（不含自己）。</summary>
+    private static bool HasLiveInstance()
+    {
+        try
+        {
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("EntryLens"))
+            {
+                if (p.Id == Environment.ProcessId)
+                {
+                    p.Dispose();
+                    continue;
+                }
+
+                if (!p.HasExited)
+                {
+                    p.Dispose();
+                    return true;
+                }
+
+                p.Dispose();
+            }
+        }
+        catch
+        {
+            // 枚举失败按「有实例」保守处理，避免真双开
+            return true;
+        }
+
+        return false;
+    }
+
+    private delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int RegisterWindowMessage(string lpString);
@@ -147,15 +270,30 @@ public partial class App : Application
 
         if (!isDiagnosticRun)
         {
+            RetireOlderInstances();
+
             _singleInstanceMutex = new Mutex(true, @"Local\EntryLens.SingleInstance", out var createdNew);
             if (!createdNew)
             {
-                Log.Information("已有实例在运行，唤醒它并退出");
-                ActivateExistingInstance();
-                _singleInstanceMutex.Dispose();
-                _singleInstanceMutex = null;
-                Shutdown();
-                return;
+                // 互斥体还在、进程却没了：上次被强杀、或者句柄被别的进程挂住。
+                // 这种时候照旧「唤醒并退出」会让程序再也打不开，所以先确认真有实例活着。
+                // 确认没有时就不持有这把锁直接启动——之后再有启动，会被「有活实例」这一条拦下，
+                // 单实例效果一样，但不会把用户挡在门外。
+                if (!HasLiveInstance())
+                {
+                    Log.Warning("单实例互斥体被占但没有实例在跑，按残留处理，继续启动");
+                    _singleInstanceMutex.Dispose();
+                    _singleInstanceMutex = null;
+                }
+                else
+                {
+                    Log.Information("已有实例在运行，唤醒它并退出");
+                    ActivateExistingInstance();
+                    _singleInstanceMutex.Dispose();
+                    _singleInstanceMutex = null;
+                    Shutdown();
+                    return;
+                }
             }
         }
 

@@ -377,6 +377,12 @@ public partial class MainWindow : FluentWindow
             RestoreFromTray();
             handled = true;
         }
+        else if (msg == App.WmQuitMe)
+        {
+            // 刚装好的新版要接手：这里没有未保存的东西，直接退出，别和它抢托盘与热键
+            handled = true;
+            Dispatcher.BeginInvoke(new Action(() => Application.Current.Shutdown()));
+        }
         return nint.Zero;
     }
 
