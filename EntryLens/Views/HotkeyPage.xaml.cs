@@ -36,6 +36,11 @@ public partial class HotkeyPage : UserControl
         XButton1Check.IsChecked = (_settings.MouseTriggerButtons & 2) != 0;
         XButton2Check.IsChecked = (_settings.MouseTriggerButtons & 4) != 0;
         PauseFullScreenSwitch.IsChecked = _settings.PauseInFullScreen;
+        WhitelistSection.Visibility = _settings.PauseInFullScreen
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        RebuildWhitelistRows();
 
         _loading = false;
     }
@@ -125,9 +130,113 @@ public partial class HotkeyPage : UserControl
 
         _settings.PauseInFullScreen = PauseFullScreenSwitch.IsChecked == true;
         _settings.Save();
+
+        WhitelistSection.Visibility = _settings.PauseInFullScreen
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
         Log.Information("全屏暂停已{State}", _settings.PauseInFullScreen ? "开启" : "关闭");
         SettingsChanged?.Invoke();
     }
+
+    // ===== 白名单 =====
+
+    private void AddWhitelist_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择全屏时仍要用快捷键的程序",
+            Filter = "程序 (*.exe)|*.exe",
+            CheckFileExists = true,
+            Multiselect = true,
+        };
+
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true)
+            return;
+
+        var added = 0;
+        foreach (var file in dialog.FileNames)
+        {
+            // 路径比较忽略大小写，同一程序加两次没有意义
+            if (_settings.FullScreenWhitelist.Contains(file, StringComparer.OrdinalIgnoreCase))
+                continue;
+
+            _settings.FullScreenWhitelist.Add(file);
+            added++;
+        }
+
+        if (added == 0)
+            return;
+
+        _settings.Save();
+        RebuildWhitelistRows();
+
+        Log.Information("白名单新增 {Count} 项，共 {Total} 项",
+            added, _settings.FullScreenWhitelist.Count);
+
+        SettingsChanged?.Invoke();
+    }
+
+    private void RemoveWhitelist(string path)
+    {
+        _settings.FullScreenWhitelist.RemoveAll(p =>
+            string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+
+        _settings.Save();
+        RebuildWhitelistRows();
+
+        Log.Information("白名单移除一项，剩余 {Total} 项", _settings.FullScreenWhitelist.Count);
+        SettingsChanged?.Invoke();
+    }
+
+    private void RebuildWhitelistRows()
+    {
+        WhitelistRows.Children.Clear();
+
+        foreach (var path in _settings.FullScreenWhitelist)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock
+            {
+                Text = System.IO.Path.GetFileNameWithoutExtension(path),
+                Style = FindStyle("SettingTitle"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            text.Children.Add(new TextBlock
+            {
+                Text = path,
+                Style = FindStyle("SettingDescription"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            Grid.SetColumn(text, 0);
+            row.Children.Add(text);
+
+            var remove = new Wpf.Ui.Controls.Button
+            {
+                Content = "移除",
+                Height = 28,
+                MinWidth = 64,
+                Margin = new Thickness(16, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            remove.Click += (_, _) => RemoveWhitelist(path);
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+
+            WhitelistRows.Children.Add(row);
+        }
+
+        WhitelistEmpty.Visibility = _settings.FullScreenWhitelist.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private static Style? FindStyle(string key) =>
+        Application.Current.TryFindResource(key) as Style;
 
     /// <summary>
     /// 用资源引用而不是一次性赋值：赋值会把画笔钉在当前主题上，

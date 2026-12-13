@@ -195,8 +195,7 @@
                                                   IsToolBarVisible="False"
                                                   IsSelectionEnabled="True"
                                                   VerticalScrollBarVisibility="Auto"
-                                                  HorizontalScrollBarVisibility="Disabled"
-                                                  MarkdownStyle="{x:Static mdx:MarkdownStyle.Compact}">
+                                                  HorizontalScrollBarVisibility="Disabled">
                             <!-- MdXaml 的 MarkdownScrollViewer 是 UserControl，它自己的 Padding 不会传给
                                  内部 ScrollViewer，所以直接给内部滚动容器留出滚动条宽度，
                                  否则正文右端会顶到滚动条上（长答案时很明显）。 -->

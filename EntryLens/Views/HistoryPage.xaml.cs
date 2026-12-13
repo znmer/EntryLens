@@ -1,11 +1,14 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using Serilog;
 using EntryLens.Helpers;
 using EntryLens.Services;
+using EntryLens.Services.Markdown;
+using Wpf.Ui.Appearance;
 
 namespace EntryLens.Views;
 
@@ -18,6 +21,7 @@ public partial class HistoryPage : UserControl
     private readonly HistoryService _history;
     private readonly CaptureCoordinator _coordinator;
     private readonly AppSettings _settings;
+    private readonly MarkdownThemeApplier _themes;
 
     /// <summary>搜索防抖：边打字边查库会卡手，250ms 后再查。</summary>
     private readonly DispatcherTimer _searchDebounce;
@@ -28,11 +32,13 @@ public partial class HistoryPage : UserControl
     /// <summary>详情里查询词是否已展开成整段（默认只显示一行）。</summary>
     private bool _queryExpanded;
 
-    public HistoryPage(HistoryService history, CaptureCoordinator coordinator, AppSettings settings)
+    public HistoryPage(HistoryService history, CaptureCoordinator coordinator, AppSettings settings,
+        MarkdownThemeApplier themes)
     {
         _history = history;
         _coordinator = coordinator;
         _settings = settings;
+        _themes = themes;
 
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _searchDebounce.Tick += (_, _) =>
@@ -51,6 +57,24 @@ public partial class HistoryPage : UserControl
             new DragCompletedEventHandler(OnListSplitterDragCompleted), handledEventsToo: true);
 
         Loaded += (_, _) => Reload();
+
+        // MdXaml 的标题、行内代码这些元素自带写死的黑色，不跟着资源字典走。
+        // 界面切深浅色时不重新上一次色，深色底上就会出现看不见的黑字。
+        ApplyMarkdownTheme();
+        ApplicationThemeManager.Changed += OnApplicationThemeChanged;
+        Unloaded += (_, _) => ApplicationThemeManager.Changed -= OnApplicationThemeChanged;
+    }
+
+    private void OnApplicationThemeChanged(ApplicationTheme theme, Color accent) =>
+        Dispatcher.BeginInvoke(ApplyMarkdownTheme);
+
+    /// <summary>按当前主题重设 Markdown 样式，并给已渲染的文档重新上色。</summary>
+    private void ApplyMarkdownTheme()
+    {
+        var theme = _themes.CurrentTheme;
+
+        DetailAnswer.MarkdownStyle = _themes.GetDocumentStyle(theme);
+        _themes.ApplyToDocument(DetailAnswer.Document, theme);
     }
 
     // ================= 列表 / 详情分割条 =================
@@ -83,7 +107,11 @@ public partial class HistoryPage : UserControl
     }
 
     /// <summary>切到本页时刷新（保证刚查的词立刻出现在列表里）。</summary>
-    public void Refresh() => Reload();
+    public void Refresh()
+    {
+        Reload();
+        ApplyMarkdownTheme();
+    }
 
     /// <summary>自检用：挑一条长查询词选中并展开，验证「默认一行省略 / 展开后可滚」。</summary>
     internal bool SelectLongQueryForTest(bool expand = true)
@@ -165,6 +193,9 @@ public partial class HistoryPage : UserControl
         DetailAnswer.Markdown = string.IsNullOrWhiteSpace(entry.Answer)
             ? "*（这条记录没有保存回答内容）*"
             : entry.Answer;
+
+        // 文档是重渲染出来的，颜色得再上一遍
+        ApplyMarkdownTheme();
     }
 
     /// <summary>点查询词：在「一行省略」与「整段可滚」之间切。</summary>

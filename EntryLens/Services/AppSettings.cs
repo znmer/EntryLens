@@ -105,6 +105,13 @@ public sealed class AppSettings
     /// </summary>
     public bool PauseInFullScreen { get; set; } = false;
 
+    /// <summary>
+    /// 全屏白名单：这些程序的窗口铺满屏幕时，快捷键照常可用。
+    /// 存 exe 完整路径（忽略大小写）。按路径而不是按进程名，是为了避免同名程序蒙对；
+    /// 代价是游戏换了安装位置就得重新添加一次。
+    /// </summary>
+    public List<string> FullScreenWhitelist { get; set; } = new();
+
     // ===== 接口 =====
 
     /// <summary>
@@ -422,6 +429,7 @@ public sealed class AppSettings
         CustomPrompt ??= "";
         MarkdownTheme ??= "";
         IgnoredUpdateVersion ??= "";
+        FullScreenWhitelist ??= new();
 
         // 试用通道要按设备限流，老配置里没有这个字段，补一个
         if (string.IsNullOrEmpty(DeviceId))

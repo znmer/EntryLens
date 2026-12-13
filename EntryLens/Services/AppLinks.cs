@@ -3,9 +3,8 @@ namespace EntryLens.Services;
 /// <summary>
 /// 对外的固定地址。集中一处，免得同一个链接散在几个 View 里各写一份。
 ///
-/// 下载页指向自建对象存储而不是 GitHub Release：国内打开
-/// <c>github.com/.../releases/latest</c> 经常超时，而这个按钮只在「更新失败」时才出现，
-/// 点开却打不开就等于没有退路。
+/// 客户端内<b>不</b>给已装用户摆全量包下载入口：重复点是纯白刷流量，
+/// 更新失败一律只留「重试」，走增量包。这里的地址留给官网和手动分发的场合。
 /// </summary>
 public static class AppLinks
 {

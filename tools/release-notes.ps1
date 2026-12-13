@@ -18,6 +18,23 @@ Set-Location $root
 
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
+# 发布说明只有一份：dist\RELEASE-<版本>.md 同时供 GitHub Release 与程序内弹窗使用。
+# 再从 CHANGELOG 抽一遍，两处迟早走偏。没有该文件时才退回 CHANGELOG 抽节。
+$releaseFile = Join-Path $root ("dist\RELEASE-" + $Version + ".md")
+if (Test-Path $releaseFile) {
+    $body = [IO.File]::ReadAllText($releaseFile, [Text.Encoding]::UTF8).Trim()
+    if ($body.Length -gt 0) {
+        $outPath0 = Join-Path $root $Output
+        $dir0 = Split-Path -Parent $outPath0
+        if (-not (Test-Path $dir0)) {
+            New-Item -ItemType Directory -Path $dir0 -Force | Out-Null
+        }
+        [IO.File]::WriteAllText($outPath0, $body + "`n", $utf8)
+        Write-Host "更新说明取自 dist\RELEASE-$Version.md（$($body.Length) 字）"
+        exit 0
+    }
+}
+
 if (-not (Test-Path $Changelog)) {
     Write-Warning "找不到 $Changelog，更新说明留空"
     [IO.File]::WriteAllText((Join-Path $root $Output), "", $utf8)

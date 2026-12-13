@@ -76,22 +76,49 @@
             <!-- ===== 触发行为 ===== -->
             <TextBlock Text="触发行为" Style="{StaticResource GroupTitle}" Margin="2,0,0,8"/>
             <Border Style="{StaticResource SettingsCard}">
-                <Grid Margin="16,14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,16,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="全屏时暂停使用快捷键" Style="{StaticResource SettingTitle}"/>
-                            <controls:HintMark Margin="6,0,0,0"
-                                              Hint="全屏时快捷键暂时失效，按键交还给该程序。常用 F11 浏览网页就不必开。"/>
+                <StackPanel>
+                    <Grid Margin="16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="全屏时暂停使用快捷键" Style="{StaticResource SettingTitle}"/>
+                                <controls:HintMark Margin="6,0,0,0"
+                                                  Hint="程序为独占全屏和无窗口全屏时生效。"/>
+                            </StackPanel>
                         </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" x:Name="PauseFullScreenSwitch"
+                                         VerticalAlignment="Top" Margin="16,2,0,0"
+                                         Checked="PauseFullScreen_Changed" Unchecked="PauseFullScreen_Changed"/>
+                    </Grid>
+
+                    <StackPanel x:Name="WhitelistSection" Visibility="Collapsed">
+                        <Border Style="{StaticResource CardDivider}"/>
+
+                        <Grid Margin="16,12,16,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="白名单" Style="{StaticResource SettingTitle}"/>
+                                <controls:HintMark Margin="6,0,0,0"
+                                                  Hint="添加全屏时仍触发热键的程序。"/>
+                            </StackPanel>
+                            <ui:Button Grid.Column="1" x:Name="AddWhitelistBtn" Content="添加程序"
+                                       Height="32" MinWidth="96" Margin="16,0,0,0"
+                                       Click="AddWhitelist_Click"/>
+                        </Grid>
+
+                        <StackPanel x:Name="WhitelistRows" Margin="16,0,16,14"/>
+
+                        <TextBlock x:Name="WhitelistEmpty" Text="还没有添加程序"
+                                   Style="{StaticResource SettingDescription}"
+                                   Margin="16,0,16,14"/>
                     </StackPanel>
-                    <ui:ToggleSwitch Grid.Column="1" x:Name="PauseFullScreenSwitch"
-                                     VerticalAlignment="Top" Margin="16,2,0,0"
-                                     Checked="PauseFullScreen_Changed" Unchecked="PauseFullScreen_Changed"/>
-                </Grid>
+                </StackPanel>
             </Border>
 
             <TextBlock x:Name="HintText" Style="{StaticResource SettingDescription}"

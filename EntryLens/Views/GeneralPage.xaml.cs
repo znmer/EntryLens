@@ -58,7 +58,6 @@ public partial class GeneralPage : UserControl
 
         AutoUpdateSwitch.IsChecked = true;
         UpdateButton.Content = "检查更新";
-        ManualDownloadBtn.Visibility = Visibility.Collapsed;
         SetStatus("已是最新版本");
     }
 
@@ -79,7 +78,6 @@ public partial class GeneralPage : UserControl
             AutoUpdateRow.Visibility = Visibility.Collapsed;
             UpdateDivider.Visibility = Visibility.Collapsed;
             UpdateButton.Visibility = Visibility.Collapsed;
-            ManualDownloadBtn.Visibility = Visibility.Visible;
             SetStatus("绿色包不参与自动更新，装安装版后可用");
             return;
         }
@@ -177,11 +175,9 @@ public partial class GeneralPage : UserControl
         {
             Log.Warning(ex, "检查更新失败");
 
-            // 连不上是常态（GitHub 的下载域名在国内经常不通），
-            // 直接把「下载页」摆出来，别只留一句「稍后再试」。
+            // 只留重试。不给全量包下载入口：老用户重复点会白刷流量。
             UpdateButton.Content = "重试";
-            ManualDownloadBtn.Visibility = Visibility.Visible;
-            SetStatus("连不上更新服务器，可到下载页手动装");
+            SetStatus("连不上更新服务器，请重试");
         }
         finally
         {
@@ -206,12 +202,10 @@ public partial class GeneralPage : UserControl
         {
             Log.Warning(ex, "下载更新失败");
 
-            // 注意别把按钮改成「打开下载页」——那样用户就再也没法重试了。
-            // 重试留在主按钮上，手动下载作为旁边的第二出口。
+            // 重试留在主按钮上，不另开全量包下载的出口。
             UpdateButton.Content = "重试";
             UpdateButton.IsEnabled = true;
-            ManualDownloadBtn.Visibility = Visibility.Visible;
-            SetStatus("下载失败，可重试或到下载页手动装");
+            SetStatus("下载失败，请重试");
         }
     }
 
@@ -224,23 +218,6 @@ public partial class GeneralPage : UserControl
         _settings.Save();
 
         Log.Information("自动更新已{State}", _settings.AutoUpdate ? "开启" : "关闭");
-    }
-
-    private void OpenDownloadPage_Click(object sender, RoutedEventArgs e) => OpenDownloadPage();
-
-    private void OpenDownloadPage()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(AppLinks.Download)
-            {
-                UseShellExecute = true
-            });
-        }
-        catch (Exception ex)
-        {
-            ShowHint($"打开失败：{ex.Message}");
-        }
     }
 
     private void SetStatus(string? text)

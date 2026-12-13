@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Threading;
 using Serilog;
 
@@ -29,10 +30,14 @@ public sealed class FullScreenGuard : IDisposable
 
     private DispatcherTimer? _timer;
     private volatile bool _isFullScreen;
+    private volatile bool _whitelisted;
     private volatile bool _pauseEnabled;
     private int _hits;
 
-    /// <summary>前台是否全屏（缓存值，最多 1.5 秒滞后）。</summary>
+    /// <summary>白名单（exe 全路径，忽略大小写）。整体替换而不是增删，钩子线程读到的永远是一份完整快照。</summary>
+    private volatile HashSet<string> _whitelist = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>前台是否全屏（缓存值，最多 1.5 秒滞后）。只描述事实，不管要不要暂停。</summary>
     public bool IsFullScreen => _isFullScreen;
 
     /// <summary>用户是否开启了「全屏时暂停」（来自配置）。</summary>
@@ -42,8 +47,20 @@ public sealed class FullScreenGuard : IDisposable
         set => _pauseEnabled = value;
     }
 
-    /// <summary>此刻是否应当挂起触发（键盘热键不注册、鼠标键不吞也不取词）。</summary>
-    public bool ShouldSuspend => _pauseEnabled && _isFullScreen;
+    /// <summary>此刻是否应当挂起触发：全屏、开着暂停、且这个程序不在白名单里。</summary>
+    public bool ShouldSuspend => _pauseEnabled && _isFullScreen && !_whitelisted;
+
+    /// <summary>更新白名单并立刻重判一次（刚把当前全屏程序加进来时，按键应当马上恢复）。</summary>
+    public void SetWhitelist(IEnumerable<string> paths)
+    {
+        _whitelist = new HashSet<string>(
+            paths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        // 还没 Start 过就没有缓存值可刷新，等第一次 Refresh 自然生效
+        if (_timer is not null)
+            Refresh();
+    }
 
     /// <summary>全屏状态发生变化（在 UI 线程触发）。</summary>
     public event Action? Changed;
@@ -73,9 +90,10 @@ public sealed class FullScreenGuard : IDisposable
     private void Refresh()
     {
         bool detected;
+        var whitelisted = false;
         try
         {
-            detected = DetectFullScreen();
+            detected = DetectFullScreen(out whitelisted);
         }
         catch (Exception ex)
         {
@@ -91,17 +109,27 @@ public sealed class FullScreenGuard : IDisposable
         _hits = detected ? Math.Min(_hits + 1, EnterConfirmPolls) : 0;
         var value = _hits >= EnterConfirmPolls;
 
-        if (value == _isFullScreen)
+        // 没进全屏时「在不在白名单」没有意义，清掉避免残留
+        var inWhitelist = value && whitelisted;
+
+        if (value == _isFullScreen && inWhitelist == _whitelisted)
             return;
 
         _isFullScreen = value;
-        Log.Information(value ? "前台进入全屏，触发将按设置暂停" : "前台退出全屏");
+        _whitelisted = inWhitelist;
+
+        Log.Information(
+            !value ? "前台退出全屏"
+            : inWhitelist ? "前台进入全屏，该程序在白名单里，快捷键保持可用"
+            : "前台进入全屏，触发将按设置暂停");
 
         Changed?.Invoke();
     }
 
-    private static bool DetectFullScreen()
+    private bool DetectFullScreen(out bool whitelisted)
     {
+        whitelisted = false;
+
         if (SHQueryUserNotificationState(out var state) != 0)
             return false;
 
@@ -131,10 +159,39 @@ public sealed class FullScreenGuard : IDisposable
             return false;
 
         var bounds = info.rcMonitor;
-        return win.left <= bounds.left
-               && win.top <= bounds.top
-               && win.right >= bounds.right
-               && win.bottom >= bounds.bottom;
+        if (!(win.left <= bounds.left
+              && win.top <= bounds.top
+              && win.right >= bounds.right
+              && win.bottom >= bounds.bottom))
+            return false;
+
+        // 只有真全屏时才去查进程路径：取路径要 OpenProcess，比矩形判断贵
+        var path = GetProcessPath(pid);
+        whitelisted = path is not null && _whitelist.Contains(path);
+        return true;
+    }
+
+    /// <summary>前台窗口所属进程的 exe 全路径；拿不到（权限不足、进程已退出）返回 null。</summary>
+    private static string? GetProcessPath(uint pid)
+    {
+        var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == 0)
+            return null;
+
+        try
+        {
+            var buffer = new StringBuilder(1024);
+            var length = (uint)buffer.Capacity;
+
+            if (!QueryFullProcessImageName(handle, 0, buffer, ref length) || length == 0)
+                return null;
+
+            return buffer.ToString(0, (int)length);
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     public void Dispose() => Stop();
@@ -178,4 +235,19 @@ public sealed class FullScreenGuard : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
+
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint OpenProcess(uint dwDesiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(nint hProcess, int dwFlags,
+        StringBuilder lpExeName, ref uint lpdwSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(nint hObject);
 }

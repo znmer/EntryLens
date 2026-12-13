@@ -3,6 +3,7 @@
 > 最后更新：2026-12-05
 > 本文件给"下一个接手这个项目的人"（或几个月后的自己）用：现状、怎么跑、代码在哪、坑在哪、还欠什么。
 > 产品设计/面试向的完整叙述在 [EntryLens-项目书.md](EntryLens-项目书.md)，本文只讲**操作和现状**；未完成项见 [EntryLens-路线图.md](EntryLens-路线图.md)。
+> **动界面文案或发版文案前必读** [EntryLens-文案风格.md](EntryLens-文案风格.md)：界面提示对照表 + 发布说明规则，只罗列不解释。
 
 ## 1. 一句话 & 坐标
 
@@ -68,6 +69,7 @@ dotnet publish EntryLens -c Release -r win-x64 --self-contained true `
 - `publish\config.json` 不会被 publish 覆盖（不是项目内容）；`publish\data\` 是真实数据。两者都不进任何分发包。
 - 安装包不走 `publish\` 整目录：`dev.bat pack` 会先把 exe + `wco_data\` + `models\` 拷进干净的 `packstage\`，断言里面没有 `config.json` / `data\`，再交给 `vpk`。
 - 发布前先 `Stop-Process -Name EntryLens`，否则覆盖 exe 会失败（文件被占用）。
+- 挂 GitHub Release 用 `dev.bat release`（打 tag + 挂资产，不构建），完整流程见 §8。
 
 ## 4. 代码地图
 
@@ -255,14 +257,15 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
    - **官方 `Setup.exe` 不接受自定义目录**（它永远装 `%LocalAppData%\EntryLens`）；只有 `--installto` 参数能改。向导干的就是把这个参数包成界面，同时读卸载项的 `InstallLocation` 作为默认值——否则用户重装一次就在机器上留两份。
    - 界面只有两屏：装到哪 / 安装完成。**别往里加说明文字**（用户明确要求过）。完成屏的两个勾选项：桌面快捷方式默认勾、立即启动默认不勾。
    - 桌面快捷方式：Velopack 没有关掉它的参数（`Setup.exe` 只认 `--silent/-v/-l/-t`），所以安装时它一定会建。向导的做法是装完之后按勾选**补建或删除** `桌面\EntryLens.lnk`，补建走 `WScript.Shell` COM（`Type.GetTypeFromProgID` + 反射，net48 别用 dynamic）。
-6. 本地 `git commit`；上传 Release：
-   - `git push`（`github.com:443` 时好时坏，不行走 Git Data API）。
-   - 用 `vpk upload github --repoUrl https://github.com/znmer/EntryLens --token <gh token> --publish --releaseName ... --tag vX.Y.Z`，它会把 nupkg + releases.win.json + Setup + Portable 一起挂上。
-   - **只传 zip 不传 nupkg，自动更新就查不到。** 客户端靠 `releases.win.json` 找包。
-   - 更省事的替代：`gh release create vX.Y.Z --notes-file dist\RELEASE-X.Y.Z.md <6 个资产>`，然后 `gh release upload vX.Y.Z dist\EntryLens-Setup.exe`。`vpk upload github` 的退出码和实际结果会不一致（显示 failed 但 Release 成功），事后用 `gh release view --json assets` 核对。
+6. `dev.bat release`：打 tag `vX.Y.Z`、推送、`gh release create` 挂 7 个资产，正文取 `dist\RELEASE-X.Y.Z.md`，末尾回验 GitHub 资产数与 COS 清单里有没有这一版。
+   - 它**不构建、不打包、不传 COS**，所以必须排在 `pack` / `wizard` / `zip` 之后，否则挂上去的是旧包。
+   - 参数：`-DryRun` 只检查不打 tag；`-AllowDirty` 跳过「工作区有未提交改动」的拦截。
+   - 前置检查：csproj 版本号与本次一致、`dist\RELEASE-X.Y.Z.md` 存在且非空、7 个资产齐全、本地与远端都没有同名 tag。任一不满足直接中止，并指出该先跑哪条命令。
+   - 手动等价（脚本坏了时）：`gh release create vX.Y.Z --title "EntryLens X.Y.Z" --notes-file dist\RELEASE-X.Y.Z.md <7 个资产>`。
+   - **只传 zip 不传 nupkg，自动更新就查不到**：客户端靠 `releases.win.json` 找包。
    - **`releases\EntryLens-win-Setup.exe` 不要上传**。它是 Velopack 的官方静默安装器，只作为向导的 `embed\` 内嵌源（`vpk pack` 一定会生成，删不掉）。它不给选目录，一旦和 `EntryLens-Setup.exe` 并列挂在 Release 上，用户点错就直接装进 `%LocalAppData%`，以为是「安装位置没得选」。1.1.7 踩过一次，v1.1.7 的那个资产已删。
    - `EntryLens-win-Portable.zip` 同样不上传：vpk 生成的便携包，内容和我们的绿色包重复，白占 149MB 的下载页位置。
-   - 上传清单固定 7 个：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`。用 `vpk upload github` 会自动带上那两个，事后必须 `gh release delete-asset` 删掉。
+   - 上传清单固定 7 个：向导 `EntryLens-Setup.exe`、绿色包 `EntryLens-<ver>-win64.zip`、`EntryLens-<ver>-full.nupkg`、`EntryLens-<ver>-delta.nupkg`、`releases.win.json`、`RELEASES`、`SHA256SUMS.txt`。用 `vpk upload github` 会把那两个冗余包一起带上，事后必须 `gh release delete-asset` 删掉，且它的退出码与实际结果会不一致（显示 failed 但 Release 成功），要用 `gh release view --json assets` 核对。
 7. 装一次验证：`EntryLens-win-Setup.exe --silent` → 看 `%LocalAppData%\EntryLens\current\sq.version` 的 `<version>`。
 
 ### 发布后必做清单（每次都别漏 COS）
@@ -273,7 +276,7 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
 |---|---|---|
 | GitHub Release | 固定 7 个资产 | 新用户下不到安装包、看不懂改了什么 |
 | **COS `win/`**（自动更新源） | `releases.win.json` + 本版 `-full.nupkg` / `-delta.nupkg` | **老用户永远等不到这版**——客户端只认这里，GitHub 挂得再全也没用 |
-| **COS `dl/`**（下载页） | `EntryLens-Setup.exe`（固定名，覆盖同名） | 更新失败时点「打开下载页」，下到的是上一版 |
+| **COS `dl/`**（官网 / 手动分发） | `EntryLens-Setup.exe`（固定名，覆盖同名） | 官网和手动发出去的是上一版；客户端内已不再暴露这个入口 |
 
 - `win/` 由 `dev.bat pack` 末尾的 `tools/upload-updates.ps1` 自动传，**不用手动**；它失败时只打一行提示、不影响打包（补跑一次就行）。
 - `dl/` 要手动传一次（脚本只认 `releases\` 里的东西）：

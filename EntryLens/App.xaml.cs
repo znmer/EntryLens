@@ -29,13 +29,35 @@ public partial class App : Application
         // 处理完立即退出，不能先建窗口、写日志或占单实例锁。
         // 非安装态（直接跑 publish 目录）调用是空操作。
         VelopackApp.Build()
-            // 卸载时清干净：开机自启那行注册表 + 安装版放在 Roaming 的配置与数据
+            // 卸载时清干净：开机自启那行注册表 + 安装版放在 Roaming 的配置与数据 + 自己建的桌面快捷方式
             .OnBeforeUninstallFastCallback(_ =>
             {
                 RemoveAutoStartEntry();
                 RemoveUserData();
+                RemoveDesktopShortcut();
             })
             .Run();
+    }
+
+    /// <summary>
+    /// 卸载钩子：删掉安装向导按勾选建的桌面快捷方式。
+    /// 开始菜单那个是 Velopack 自己建的，它会一并清理；桌面这个它不知道，得我们自己删。
+    /// </summary>
+    private static void RemoveDesktopShortcut()
+    {
+        try
+        {
+            var lnk = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                "EntryLens.lnk");
+
+            if (File.Exists(lnk))
+                File.Delete(lnk);
+        }
+        catch
+        {
+            // 删不掉就留着，不阻塞卸载
+        }
     }
 
     /// <summary>
@@ -446,10 +468,11 @@ public partial class App : Application
             Log.Information("图片识别方式：{Mode}", settings.ImageRecognition);
             foreach (var status in ocr.All.Select(e => e.StatusText))
                 Log.Information("{OcrStatus}", status);
+            // 试用通道本来就没有 Key，写「查询会失败」会把人往错误方向带。
             Log.Information("API Key：{KeyState}",
-                string.IsNullOrWhiteSpace(settings.EffectiveApiKey)
-                    ? "未配置（查询会失败）"
-                    : "已配置");
+                !string.IsNullOrWhiteSpace(settings.EffectiveApiKey) ? "已配置"
+                : settings.ProviderId == "trial" ? "无（走试用通道）"
+                : "未配置（查询会失败）");
         }
         catch (Exception ex)
         {
@@ -991,26 +1014,38 @@ public partial class App : Application
                 // 真实拖动分割条：模拟鼠标按下→移动→松开，确认宽度真的变了且写进配置
                 await CheckSplitterDragAsync(main);
 
-                // 更新提示弹窗只在自动更新关掉时出现，平时看不到，留一张回归图
+                // 更新提示弹窗只在自动更新关掉时出现，平时看不到，浅色深色各留一张回归图
                 try
                 {
-                    var dialog = new Views.UpdateDialog(
-                        "1.1.7",
-                        "1.1.8",
-                        "**更新这件事变得省心了**\n\n" +
-                        "- 新增「自动更新」开关（默认开）：启动时检查，新版本在后台装好，下次打开就是新版\n" +
-                        "- 关掉后仍然检查，只是改成弹窗问一句，并列出这次改了什么\n" +
-                        "- 「常规」和「帮助」页的「关于」重新划分：常规只管行为，版本与链接统一放「帮助」");
+                    // 说明取自 dist\RELEASE-<当前版本>.md —— 与真实发版同一份。
+                    // 在自检里另抄一遍，抄的那份迟早和真文案错开，而这张图正是用来回归真实排版的。
+                    var ver = typeof(App).Assembly.GetName().Version ?? new Version(1, 0, 0);
+                    var newVer = $"{ver.Major}.{ver.Minor}.{ver.Build}";
+                    var oldVer = $"{ver.Major}.{ver.Minor}.{Math.Max(ver.Build - 1, 0)}";
+                    var notesPath = Path.GetFullPath(Path.Combine(
+                        AppContext.BaseDirectory, "..", "dist", $"RELEASE-{newVer}.md"));
 
-                    // Mica 背景拍不进 RenderTargetBitmap，临时换不透明底色
-                    dialog.Background = new System.Windows.Media.SolidColorBrush(
-                        System.Windows.Media.Color.FromRgb(0xF3, 0xF3, 0xF3));
-                    dialog.Show();
-                    await Task.Delay(400);
-                    RenderWindowToPng(dialog, "uitest-update-dialog.png");
-                    dialog.Close();
+                    string notes;
+                    if (File.Exists(notesPath))
+                    {
+                        notes = File.ReadAllText(notesPath);
+                    }
+                    else
+                    {
+                        Log.Warning("UI 自检·未找到 {Path}，更新弹窗改用占位文本", notesPath);
+                        notes = $"## {newVer}\n\n### 调整\n\n- 未找到 {notesPath}。";
+                    }
 
-                    Log.Information("UI 自检·更新提示弹窗已渲染：uitest-update-dialog.png");
+                    await ShotUpdateDialogAsync(oldVer, newVer, notes, 0xF3F3F3, "uitest-update-dialog.png");
+
+                    // 深色单拍一张：说明区曾出现黑字压黑底，靠这张图回归
+                    var previous = Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme();
+                    Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+                        Wpf.Ui.Appearance.ApplicationTheme.Dark);
+                    await ShotUpdateDialogAsync(oldVer, newVer, notes, 0x202020, "uitest-update-dialog-dark.png");
+                    Wpf.Ui.Appearance.ApplicationThemeManager.Apply(previous);
+
+                    Log.Information("UI 自检·更新提示弹窗已渲染：浅色 + 深色");
                 }
                 catch (Exception ex)
                 {
@@ -1177,10 +1212,6 @@ public partial class App : Application
                     Log.Warning(ex, "UI 自检·主题预览渲染失败");
                 }
 
-                // 清掉全部临时记录：长查询那条也是用同一标记插的，只删第一条会留在用户的列表里
-                foreach (var demo in history.Search("__uitest_demo__"))
-                    history.Delete(demo.Id);
-
                 // 还原真实 Mica 底色，按屏幕像素实拍一张 —— RenderTargetBitmap 拍不到
                 // 系统合成器绘制的 Mica，必须实拍才能确认标题在真实背景上看得清。
                 main.ShowPage("general");
@@ -1254,6 +1285,11 @@ public partial class App : Application
                 {
                     Log.Warning(ex, "UI 自检·深色主题渲染失败");
                 }
+
+                // 深色那轮要拍到真实答案，临时记录得留着；到这里才能清。
+                // 长查询那条也是同一标记插的，只删第一条会留在用户的列表里。
+                foreach (var demo in history.Search("__uitest_demo__"))
+                    history.Delete(demo.Id);
 
                 main.ShowPage("general");
                 main.Hide();
@@ -1858,6 +1894,23 @@ public partial class App : Application
             Log.Information("更新自测：换上新版本并重启");
             service.ApplyAndRestart(silent: false);
         }
+    }
+
+    /// <summary>渲染一张更新提示弹窗。底色用不透明色，因为 Mica 拍不进 RenderTargetBitmap。</summary>
+    private static async Task ShotUpdateDialogAsync(
+        string currentVersion, string newVersion, string notes, int backgroundRgb, string fileName)
+    {
+        var dialog = new Views.UpdateDialog(currentVersion, newVersion, notes)
+        {
+            Background = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(
+                    (byte)(backgroundRgb >> 16), (byte)(backgroundRgb >> 8), (byte)backgroundRgb)),
+        };
+
+        dialog.Show();
+        await Task.Delay(400);
+        RenderWindowToPng(dialog, fileName);
+        dialog.Close();
     }
 
     /// <summary>把窗口视觉树渲染成 PNG（验证布局用，不依赖屏幕截图）。</summary>

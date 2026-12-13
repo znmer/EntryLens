@@ -1,8 +1,10 @@
 using System.Windows;
 using System.Windows.Documents;
+using System.Windows.Media;
 using EntryLens.Services;
 using Serilog;
 using Velopack;
+using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 
 namespace EntryLens.Views;
@@ -25,15 +27,13 @@ public partial class UpdateDialog : FluentWindow
     /// <summary>用户点了「忽略此次更新」。</summary>
     public bool Ignored { get; private set; }
 
-    /// <summary>下载已经失败过：按钮改为「打开下载页」，给一条手动出路。</summary>
-    private bool _downloadFailed;
-
     public UpdateDialog(UpdateService update, UpdateInfo info)
     {
         _update = update;
         _info = info;
 
         InitializeComponent();
+        ApplyNotesTheme();
         ApplyContent(
             $"当前 {update.CurrentVersion}",
             $"新版本 {info.TargetFullRelease.Version}",
@@ -44,7 +44,25 @@ public partial class UpdateDialog : FluentWindow
     internal UpdateDialog(string currentVersion, string newVersion, string notes)
     {
         InitializeComponent();
+        ApplyNotesTheme();
         ApplyContent($"当前 {currentVersion}", $"新版本 {newVersion}", notes);
+    }
+
+    /// <summary>
+    /// 说明区自己定色。这段是纯 TextBlock，不吃 MdXaml 的主题；窗口又是 Mica，
+    /// 深浅色下底色的对比度差别很大，只靠一个 DynamicResource 在深色里会落到白底白字。
+    /// </summary>
+    private void ApplyNotesTheme()
+    {
+        var dark = ApplicationThemeManager.GetAppTheme() == ApplicationTheme.Dark;
+
+        NotesPanel.Background = new SolidColorBrush(dark
+            ? Color.FromRgb(0x2B, 0x2B, 0x2B)
+            : Color.FromRgb(0xF7, 0xF7, 0xF7));
+
+        NotesText.Foreground = new SolidColorBrush(dark
+            ? Color.FromRgb(0xE6, 0xE6, 0xE6)
+            : Color.FromRgb(0x1B, 0x1B, 0x1B));
     }
 
     private void ApplyContent(string currentVersion, string newVersion, string notes)
@@ -68,6 +86,16 @@ public partial class UpdateDialog : FluentWindow
         NotesText.Inlines.Clear();
 
         var lines = PrepareLines(markdown);
+
+        // 弹窗标题已经写明版本号，正文首行的「1.2.5 (2026-12-13)」是重复信息。
+        // 发布说明与 GitHub Release 共用同一份文件，这里只做显示层的裁切。
+        if (lines.Count > 0 && LooksLikeVersionLine(lines[0]))
+        {
+            lines.RemoveAt(0);
+            while (lines.Count > 0 && lines[0].Length == 0)
+                lines.RemoveAt(0);
+        }
+
         for (var i = 0; i < lines.Count; i++)
         {
             AddInline(NotesText, lines[i]);
@@ -102,12 +130,6 @@ public partial class UpdateDialog : FluentWindow
             return;
         }
 
-        if (_downloadFailed)
-        {
-            OpenDownloadPage();
-            return;
-        }
-
         PrimaryBtn.IsEnabled = false;
         CancelBtn.IsEnabled = false;
         IgnoreBtn.IsEnabled = false;
@@ -136,11 +158,13 @@ public partial class UpdateDialog : FluentWindow
         {
             Log.Warning(ex, "弹窗内下载更新失败");
 
-            _downloadFailed = true;
-            PrimaryBtn.Content = "打开下载页";
+            // 失败就回到可重试状态，不再给全量包下载入口。
+            PrimaryBtn.Content = "重试";
             PrimaryBtn.IsEnabled = true;
             CancelBtn.IsEnabled = true;
-            StatusText.Text = "下载失败。可以稍后重试，或到项目主页手动下载。";
+            IgnoreBtn.IsEnabled = true;
+            IgnoreBtn.Visibility = Visibility.Visible;
+            StatusText.Text = "下载失败，请重试。";
         }
     }
 
@@ -155,22 +179,6 @@ public partial class UpdateDialog : FluentWindow
         Ignored = true;
         DialogResult = false;
         Close();
-    }
-
-    private void OpenDownloadPage()
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                Services.AppLinks.Download)
-            {
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = $"打开失败：{ex.Message}";
-        }
     }
 
     /// <summary>
@@ -197,7 +205,8 @@ public partial class UpdateDialog : FluentWindow
             var trimmed = line.TrimStart();
 
             if (trimmed.StartsWith("###", StringComparison.Ordinal))
-                trimmed = trimmed.TrimStart('#').Trim();
+                // 小标题加粗：分段头（新增 / 修复 / 调整）只去井号会和条目撞成同级
+                trimmed = "**" + trimmed.TrimStart('#').Trim() + "**";
             else if (trimmed.StartsWith("##", StringComparison.Ordinal))
                 trimmed = trimmed.TrimStart('#').Trim();
             else if (trimmed.StartsWith("#", StringComparison.Ordinal))
@@ -213,6 +222,29 @@ public partial class UpdateDialog : FluentWindow
             output.RemoveAt(output.Count - 1);
 
         return output;
+    }
+
+    /// <summary>首行是不是「x.y.z (日期)」这种版本标题。</summary>
+    private static bool LooksLikeVersionLine(string line)
+    {
+        var head = line.Split(' ')[0];
+        var parts = head.Split('.');
+        if (parts.Length != 3)
+            return false;
+
+        foreach (var part in parts)
+        {
+            if (part.Length == 0)
+                return false;
+
+            foreach (var c in part)
+            {
+                if (!char.IsDigit(c))
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>纯文本版：同上，再去掉强调与行内代码标记。测试与兜底用。</summary>

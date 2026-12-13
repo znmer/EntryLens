@@ -183,7 +183,7 @@ internal sealed class MainForm : Form
     private async Task InstallAsync(string target)
     {
         SetBusy(true);
-        _status.Text = "正在解压…";
+        _status.Text = "正在解压安装包…";
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Maximum = 100;
         _progress.Value = 0;
@@ -257,7 +257,7 @@ internal sealed class MainForm : Form
         using (var source = Assembly.GetExecutingAssembly().GetManifestResourceStream(SetupResource))
         {
             if (source is null)
-                throw new InvalidOperationException("安装包数据缺失，这个文件可能没下载完整。");
+                throw new InvalidOperationException("安装包数据缺失，文件可能未完整下载。");
 
             var buffer = new byte[1 << 20];
             var total = source.Length;
@@ -308,7 +308,7 @@ internal sealed class MainForm : Form
         using (var process = Process.Start(start))
         {
             if (process is null)
-                throw new InvalidOperationException("安装程序没能启动。");
+                throw new InvalidOperationException("安装程序启动失败。");
 
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
@@ -332,8 +332,8 @@ internal sealed class MainForm : Form
     // ── 桌面快捷方式 ────────────────────────────────────────
 
     /// <summary>
-    /// 官方安装包会自己建桌面快捷方式（没有关掉它的参数），
-    /// 所以这里只处理两件事：勾了但没建出来就补一个，没勾就删掉。
+    /// 安装包只建开始菜单快捷方式（<c>vpk pack --shortcuts StartMenuRoot</c>），
+    /// 桌面这个由用户勾选决定：勾了就建，没勾就把以前版本留下的删掉。
     /// </summary>
     private void ApplyShortcutChoice(string folder)
     {
@@ -343,6 +343,7 @@ internal sealed class MainForm : Form
 
         if (!_desktopShortcut.Checked)
         {
+            // 以前装过、勾过，这次不想要了：删掉旧的那个
             DeleteQuietly(lnk);
             return;
         }
@@ -387,8 +388,12 @@ internal sealed class MainForm : Form
         var installed = ReadInstalledLocation();
         if (installed is { Length: > 0 }) return installed;
 
+        // 放 AppData\Local\Programs 而不是 AppData\Local 根下：权限完全一样（都在用户
+        // 目录内，安装与更新都不需要提权），但 Programs 是用户级程序的约定位置，
+        // 用户去那里能看到装了什么，不至于把程序当成缓存。
         return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs",
             "EntryLens");
     }
 
@@ -429,26 +434,32 @@ internal sealed class MainForm : Form
             // 留给下面的校验去报错
         }
 
-        return text.TrimEnd('\\', '/');
+        // 盘根别被削成 "C:"：后面判断「别装在磁盘根目录」时认不出来，
+        // 会掉进「要填完整路径」那个分支，给出的提示和实际原因对不上。
+        var trimmed = text.TrimEnd('\\', '/');
+        if (trimmed.Length == 2 && trimmed[1] == ':')
+            return trimmed + "\\";
+
+        return trimmed;
     }
 
-    private bool TryPrepare(string target, out string problem)
+    private static bool TryPrepare(string target, out string problem)
     {
         if (target.Length == 0)
         {
-            problem = "还没填安装位置。";
+            problem = "请填写安装位置。";
             return false;
         }
 
         if (target.Length < 3 || target[1] != ':')
         {
-            problem = @"要填完整路径，比如 D:\Apps\EntryLens。";
+            problem = @"请输入完整路径，例如 D:\Apps\EntryLens。";
             return false;
         }
 
-        if (IsProtected(target))
+        if (IsSystemFolder(target, out var reason))
         {
-            problem = @"Program Files、Windows 这些文件夹需要管理员权限，换一个，比如 D:\Apps\EntryLens。";
+            problem = reason;
             return false;
         }
 
@@ -461,7 +472,7 @@ internal sealed class MainForm : Form
         }
         catch
         {
-            problem = "这个位置写不进去，换一个文件夹。";
+            problem = "该位置不可写，请更换安装位置。";
             return false;
         }
 
@@ -469,25 +480,87 @@ internal sealed class MainForm : Form
         return true;
     }
 
-    private static bool IsProtected(string target)
+    /// <summary>自查用：只跑安装位置校验，不安装。返回「能不能装」和原因。</summary>
+    internal static (bool Ok, string Message) CheckPath(string raw)
     {
-        var folders = new[]
+        var target = Normalize(raw);
+        return TryPrepare(target, out var problem)
+            ? (true, "安装位置可用：" + target)
+            : (false, problem);
+    }
+
+    /// <summary>
+    /// 挡住三类位置：Windows 系统目录、需要提权才能写的 Program Files（已提权则放行）、磁盘根目录。
+    ///
+    /// 这里<b>不能</b>按「在系统盘上」来判断——用户目录也在 C 盘。早先那条规则把
+    /// %LocalAppData%\EntryLens 这个默认地址也拦了，等于默认值永远不可用。
+    /// </summary>
+    private static bool IsSystemFolder(string target, out string problem)
+    {
+        problem = "";
+
+        var systemRoots = new[]
         {
-            Environment.SpecialFolder.ProgramFiles,
-            Environment.SpecialFolder.ProgramFilesX86,
-            Environment.SpecialFolder.Windows,
-            Environment.SpecialFolder.System,
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
         };
 
-        foreach (var folder in folders)
+        foreach (var root in systemRoots)
         {
-            var root = Environment.GetFolderPath(folder);
-            if (string.IsNullOrEmpty(root)) continue;
-            if (IsUnder(target, root, true)) return true;
+            if (!string.IsNullOrEmpty(root) && IsUnder(target, root, true))
+            {
+                problem = "不能安装到 Windows 系统目录，请更换安装位置。";
+                return true;
+            }
         }
 
-        var systemDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
-        return IsUnder(target, systemDrive, false);
+        var programRoots = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+        };
+
+        foreach (var root in programRoots)
+        {
+            if (string.IsNullOrEmpty(root) || !IsUnder(target, root, true))
+                continue;
+
+            if (!IsElevated())
+            {
+                problem = @"Program Files 需要管理员权限。请右键安装包选择「以管理员身份运行」，或更换安装位置，例如 D:\Apps\EntryLens。";
+                return true;
+            }
+
+            // 已经是管理员就放行。提权状态下不追加提示——用户既然自己选了这里，
+            // 再弹一句「更新会要权限」只是多一次点击，不值得。
+            return false;
+        }
+
+        // 盘符根目录不适合直接铺文件
+        var driveRoot = Path.GetPathRoot(target)?.TrimEnd('\\', '/');
+        if (!string.IsNullOrEmpty(driveRoot) &&
+            string.Equals(target.TrimEnd('\\', '/'), driveRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            problem = @"请勿安装到磁盘根目录，请选择子文件夹，例如 D:\Apps\EntryLens。";
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>当前进程是否已提权。</summary>
+    private static bool IsElevated()
+    {
+        try
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var principal = new System.Security.Principal.WindowsPrincipal(identity);
+            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool IsUnder(string target, string root, bool allowRootItself)
@@ -519,7 +592,7 @@ internal sealed class MainForm : Form
 
         using (var dialog = new FolderBrowserDialog())
         {
-            dialog.Description = "选一个放 EntryLens 的文件夹";
+            dialog.Description = "选择 EntryLens 安装位置";
             dialog.ShowNewFolderButton = true;
             dialog.SelectedPath = seed;
 
@@ -552,7 +625,7 @@ internal sealed class MainForm : Form
     private void ShowFailure(int code)
     {
         _progress.Visible = false;
-        _status.Text = "没装成（错误码 " + code + "）。";
+        _status.Text = "安装失败（错误码 " + code + "）。";
         _primary.Text = "重试";
 
         var log = Path.Combine(Path.GetTempPath(), "EntryLensSetup", "install.log");
@@ -566,7 +639,7 @@ internal sealed class MainForm : Form
         var tail = File.Exists(log) ? "\r\n\r\n详细日志：" + log : "";
 
         MessageBox.Show(this,
-            "没装成（错误码 " + code + "）。" + tail,
+            "安装失败（错误码 " + code + "）。" + tail,
             "安装失败",
             MessageBoxButtons.OK,
             MessageBoxIcon.Error);
@@ -586,7 +659,7 @@ internal sealed class MainForm : Form
     {
         if (!_busy) return;
         e.Cancel = true;
-        MessageBox.Show(this, "还在装，等它跑完。", "安装", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(this, "正在安装，请等待完成。", "安装", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private static void DeleteQuietly(string? file)

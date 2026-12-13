@@ -12,6 +12,7 @@ if "%1"=="build" goto :build
 if "%1"=="test" goto :test
 if "%1"=="publish" goto :publish
 if "%1"=="pack" goto :pack
+if "%1"=="release" goto :release
 if "%1"=="zip" goto :zip
 if "%1"=="wizard" goto :wizard
 
@@ -115,6 +116,22 @@ echo 完成：dist\EntryLens-Setup.exe
 for %%f in ("dist\EntryLens-Setup.exe") do echo   %%~zf 字节
 exit /b 0
 
+REM ======================================================================
+REM 发布到 GitHub Release：打 tag、附固定资产、正文取 dist\RELEASE-<版本>.md
+REM 前提：pack / wizard / zip 都跑过，源码已提交。不构建、不打包、不传 COS。
+REM 可用参数：-DryRun 只检查不上传；-AllowDirty 跳过未提交检查
+REM ======================================================================
+:release
+set "VER="
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "(Select-Xml -Path 'EntryLens\EntryLens.csproj' -XPath '/Project/PropertyGroup/Version').Node.InnerText.Trim()"`) do set "VER=%%v"
+if not defined VER (
+  echo [x] 读不到 EntryLens.csproj 里的 Version
+  goto :eof
+)
+set "EXTRA=%2 %3"
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\release.ps1" -Version %VER% %EXTRA%
+goto :eof
+
 :pack_fail
 echo [x] 打包中断，检查上面的报错
 goto :eof
@@ -169,7 +186,7 @@ REM 更新说明：从 CHANGELOG 抽当前版本一节，客户端「发现新版本」弹窗直接显示它
 powershell -NoProfile -ExecutionPolicy Bypass -File "tools\release-notes.ps1" -Version %VER%
 
 echo === vpk pack %VER% ===
-vpk pack --packId EntryLens --packVersion %VER% --packDir packstage --mainExe EntryLens.exe --runtime win-x64 --packTitle EntryLens --packAuthors ZNmer --icon "EntryLens\Assets\app.ico" --releaseNotes "build\release-notes.md" -o releases || goto :pack_fail
+vpk pack --packId EntryLens --packVersion %VER% --packDir packstage --mainExe EntryLens.exe --runtime win-x64 --shortcuts StartMenuRoot --packTitle EntryLens --packAuthors ZNmer --icon "EntryLens\Assets\app.ico" --releaseNotes "build\release-notes.md" -o releases || goto :pack_fail
 
 echo.
 echo 完成，产物在 releases\：

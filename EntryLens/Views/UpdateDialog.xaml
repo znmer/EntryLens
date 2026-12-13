@@ -23,9 +23,9 @@
         <!-- ===== 更新内容 ===== -->
         <StackPanel x:Name="NotesSection" Margin="0,18,0,0">
             <TextBlock Text="更新内容" FontSize="13" FontWeight="SemiBold"/>
-            <Border Margin="0,8,0,0" CornerRadius="6" Padding="14,12"
+            <Border x:Name="NotesPanel" Margin="0,8,0,0" CornerRadius="6" Padding="14,12"
                     Background="{DynamicResource ControlFillColorDefaultBrush}">
-                <ScrollViewer MaxHeight="196" VerticalScrollBarVisibility="Auto"
+                <ScrollViewer MaxHeight="370" VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <TextBlock x:Name="NotesText"
                                TextWrapping="Wrap" FontSize="12.5" LineHeight="21"/>

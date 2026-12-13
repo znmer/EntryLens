@@ -83,18 +83,13 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="VersionLabel" Text="版本" Style="{StaticResource SettingTitle}"/>
                             <TextBlock x:Name="UpdateStatusText" Style="{StaticResource SettingDescription}"/>
                         </StackPanel>
-                        <ui:Button Grid.Column="1" x:Name="ManualDownloadBtn" Content="下载页"
-                                   Visibility="Collapsed" Height="32" MinWidth="84"
-                                   Margin="16,0,0,0" VerticalAlignment="Center"
-                                   Click="OpenDownloadPage_Click"/>
-                        <ui:Button Grid.Column="2" x:Name="UpdateButton" Content="检查更新"
-                                   Height="32" MinWidth="96" Margin="8,0,0,0"
+                        <ui:Button Grid.Column="1" x:Name="UpdateButton" Content="检查更新"
+                                   Height="32" MinWidth="96" Margin="16,0,0,0"
                                    VerticalAlignment="Center"
                                    Click="UpdateBtn_Click"/>
                     </Grid>

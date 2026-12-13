@@ -46,6 +46,20 @@ internal static class Program
             return;
         }
 
+        // --check <目录> [结果文件]：只跑安装位置校验，不装。用于回归默认地址能不能用
+        if (args.Length >= 2 && args[0] == "--check")
+        {
+            var (ok, message) = MainForm.CheckPath(args[1]);
+            var text = (ok ? "OK" : "BLOCKED") + " | " + message;
+            if (args.Length >= 3)
+            {
+                try { System.IO.File.WriteAllText(args[2], text); } catch { }
+            }
+
+            Console.WriteLine(text);
+            return;
+        }
+
         Application.Run(new MainForm());
     }
 

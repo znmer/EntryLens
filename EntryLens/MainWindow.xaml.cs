@@ -115,6 +115,7 @@ public partial class MainWindow : FluentWindow
 
             // 全屏守门：每 1.5s 看一眼前台是不是全屏，进出时重新决定热键要不要注册
             _fullScreen.PauseEnabled = _settings.PauseInFullScreen;
+            _fullScreen.SetWhitelist(_settings.FullScreenWhitelist);
             _fullScreen.Changed += OnFullScreenChanged;
             _fullScreen.Start();
         };
@@ -234,6 +235,7 @@ public partial class MainWindow : FluentWindow
             return;
 
         _fullScreen.PauseEnabled = _settings.PauseInFullScreen;
+        _fullScreen.SetWhitelist(_settings.FullScreenWhitelist);
 
         ApplyTheme();
         ApplyHotKey();
