@@ -279,6 +279,8 @@ EntryLens.exe --perftest=3      # 样例重复 3 倍（约 2200 字，压长文�
 | **COS `dl/`**（官网 / 手动分发） | `EntryLens-Setup.exe`（固定名，覆盖同名） | 官网和手动发出去的是上一版；客户端内已不再暴露这个入口 |
 
 - `win/` 由 `dev.bat pack` 末尾的 `tools/upload-updates.ps1` 自动传，**不用手动**；它失败时只打一行提示、不影响打包（补跑一次就行）。
+- **上传顺序是「两个包在前、清单在后」**，别调回去：清单先到而包没到时，客户端会看到新版、点更新却 404。包里任何一步失败，`cos_upload.py` 直接退出，清单就不会被覆盖。
+- **大包上传看上行**：上行低于 1MB/s 时，`upload_file` 的分片会超时重试到上限并报 `some upload_part fail`。现在固定 4MB 分片、2 并发（实测 143MB 用 5 分钟传完；8MB×4 线程必失败）。网络很差时还会分子进程被杀掉，别以为是权限问题——先用 `-delta.nupkg`（466KB）试一次，能传通就说明写权限正常。
 - `dl/` 要手动传一次（脚本只认 `releases\` 里的东西）：
   ```bash
   COS_PREFIX=dl/ python tools/cos_upload.py "dist/EntryLens-Setup.exe"

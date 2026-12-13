@@ -48,11 +48,12 @@ if (-not $uv) {
     exit 0
 }
 
-# 只传这三样。安装器与便携包是给 GitHub Release 的，桶里不需要。
+# 顺序有意义：先传两个包，清单最后传。
+# 反过来的话，上行一慢就会出现「客户端看到有新版本、点更新却 404」——清单在，包不在。
 $files = @(
-    (Join-Path $ReleasesDir "releases.win.json"),
+    (Join-Path $ReleasesDir "EntryLens-$Version-delta.nupkg"),
     (Join-Path $ReleasesDir "EntryLens-$Version-full.nupkg"),
-    (Join-Path $ReleasesDir "EntryLens-$Version-delta.nupkg")
+    (Join-Path $ReleasesDir "releases.win.json")
 )
 
 Write-Host "=== 上传到 COS ==="
