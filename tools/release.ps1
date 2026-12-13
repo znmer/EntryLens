@@ -35,6 +35,23 @@ if (-not $gh) {
     $gh = $fallback
 }
 
+# git 的 443 经代理时常回 502（CONNECT tunnel failed），gh 走 API 却一直是通的。
+# 原生命令的 stderr 在 $ErrorActionPreference=Stop 下会被当成致命错误抛出，
+# 所以调用 gh 时临时放宽，自己看退出码。
+function Invoke-Gh([string[]]$ghArgs) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $output = & $gh @ghArgs 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $saved
+    return [pscustomobject]@{ Code = $code; Output = ($output -join "`n") }
+}
+
+# owner/repo 从 remote 读，不写死
+$repo = (& $git config --get remote.origin.url) -replace '.*github\.com[:/]', '' -replace '\.git$', ''
+if (-not $repo.Trim()) { Fail "读不出 GitHub 仓库地址（remote.origin.url）。" }
+$repo = $repo.Trim()
+
 # ---- 1. 版本号与发布说明 ----
 
 $actual = (Select-Xml -Path "EntryLens\EntryLens.csproj" -XPath "/Project/PropertyGroup/Version").Node.InnerText.Trim()
@@ -105,12 +122,12 @@ if ($LASTEXITCODE -eq 0) {
     Fail "tag v$Version 已存在。要重发得换版本号；真要重来先 git tag -d v$Version。"
 }
 
-$remote = & $git ls-remote --tags origin "refs/tags/v$Version" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    # 查不到远端不影响判断，推送那一步还会再连一次；这里只提醒，不拦。
-    Write-Host "[!] 没连上远端，跳过 tag 冲突预检" -ForegroundColor Yellow
-} elseif ($remote) {
+$remoteRef = Invoke-Gh @("api", "repos/$repo/git/ref/tags/v$Version")
+if ($remoteRef.Code -eq 0) {
     Fail "远端已有 tag v$Version。"
+} elseif ($remoteRef.Output -notmatch "404|Not Found") {
+    # 查不到远端不影响判断，推送那一步还会再连一次；这里只提醒，不拦。
+    Write-Host "[!] 没查到远端 tag 状态，跳过冲突预检" -ForegroundColor Yellow
 }
 
 $title = "EntryLens $Version"
@@ -140,7 +157,14 @@ if ($LASTEXITCODE -ne 0) { Fail "打 tag 失败。" }
 
 & $git push origin "v$Version"
 if ($LASTEXITCODE -ne 0) {
-    Fail "推送 tag 失败。tag 已建在本地，排除网络后再跑之前先执行 git tag -d v$Version。"
+    # 代理挡 git 协议时改走 API 建 tag，指向同一个提交，跟 push 上去的没有区别
+    Write-Host "[!] git push 不通，改用 GitHub API 建 tag" -ForegroundColor Yellow
+    $sha = (& $git rev-parse HEAD).Trim()
+    $created = Invoke-Gh @("api", "--method", "POST", "repos/$repo/git/refs",
+        "-f", "ref=refs/tags/v$Version", "-f", "sha=$sha")
+    if ($created.Code -ne 0) {
+        Fail "git 与 API 都没建成远端 tag。本地 tag 已在，重跑前先 git tag -d v$Version。"
+    }
 }
 
 # ---- 5. 建 Release 并挂资产 ----
